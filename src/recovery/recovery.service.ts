@@ -51,22 +51,16 @@ export class RecoveryService implements OnModuleInit {
   public readonly initializationDone: Promise<void>;
 
 
-  constructor() {
+constructor() {
+  this.initializationDone = new Promise((resolve) => {
+    this.initResolve = resolve;
+  });
 
-    this.initializationDone = new Promise((resolve) => {
-      this.initResolve = resolve;
-    });
-
-
-    this.pool = new Pool({
-      host: '127.0.0.1',
-      port: 5432,
-      database: 'ens_db',
-      user: 'postgres',
-      password: '1234',
-    });
-  }
-
+  // ✅ 환경 변수 사용
+  this.pool = new Pool({
+    connectionString: process.env.DATABASE_URL || 'postgresql://postgres:1234@127.0.0.1:5432/ens_db',
+  });
+}
   // 1. 서버 시작 시 DB 데이터 복원
   async onModuleInit() {
     console.log('');

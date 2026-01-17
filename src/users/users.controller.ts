@@ -5,11 +5,15 @@ import { CreateUserDto } from './dto/create-user.dto';
 
 @Controller('users')
 export class UsersController {
-  constructor(private readonly usersService: UsersService) {}
+  // ✅ 환경 변수로 프론트엔드 URL 관리
+  private readonly frontendUrl: string;
+
+  constructor(private readonly usersService: UsersService) {
+    this.frontendUrl = process.env.FRONTEND_URL || 'http://localhost:3000';
+  }
 
   /**
    * 소셜 로그인 통합 엔드포인트
-   * POST /users/auth/social
    */
   @Post('auth/social')
   @HttpCode(HttpStatus.OK)
@@ -30,10 +34,6 @@ export class UsersController {
   // Google OAuth
   // ============================================
   
-  /**
-   * Google OAuth 콜백
-   * GET /users/auth/google/callback
-   */
   @Get('auth/google/callback')
   async googleCallback(
     @Query('code') code: string, 
@@ -45,19 +45,17 @@ export class UsersController {
       
       const result = await this.usersService.handleSocialLogin('google', roomId, code);
       
-      // 프론트엔드로 리다이렉트 (성공)
-      const redirectUrl = `http://localhost:3000/auth/callback?` +
+      // ✅ 환경 변수 사용
+      const redirectUrl = `${this.frontendUrl}/auth/callback?` +
         `provider=google` +
         `&success=true` +
-        // `&userId=${result.user.id}` +
         `&roomId=${roomId || ''}`;
       
       return res.redirect(redirectUrl);
     } catch (error) {
       console.error('❌ [Google] 콜백 처리 실패:', error);
       
-      // 프론트엔드로 리다이렉트 (실패)
-      const redirectUrl = `http://localhost:3000/auth/callback?` +
+      const redirectUrl = `${this.frontendUrl}/auth/callback?` +
         `provider=google` +
         `&success=false` +
         `&error=${encodeURIComponent(error.message)}`;
@@ -66,10 +64,6 @@ export class UsersController {
     }
   }
 
-  /**
-   * Google 인증 URL 가져오기
-   * GET /users/auth/google/url
-   */
   @Get('auth/google/url')
   async getGoogleAuthUrl(@Query('roomId') roomId?: string) {
     return {
@@ -82,10 +76,6 @@ export class UsersController {
   // Kakao OAuth
   // ============================================
   
-  /**
-   * Kakao OAuth 콜백
-   * GET /users/auth/kakao/callback
-   */
   @Get('auth/kakao/callback')
   async kakaoCallback(
     @Query('code') code: string, 
@@ -97,19 +87,17 @@ export class UsersController {
       
       const result = await this.usersService.handleSocialLogin('kakao', roomId, code);
       
-      // 프론트엔드로 리다이렉트 (성공)
-      const redirectUrl = `http://localhost:3000/auth/callback?` +
+      // ✅ 환경 변수 사용
+      const redirectUrl = `${this.frontendUrl}/auth/callback?` +
         `provider=kakao` +
         `&success=true` +
-        // `&userId=${result.}` +
         `&roomId=${roomId || ''}`;
       
       return res.redirect(redirectUrl);
     } catch (error) {
       console.error('❌ [Kakao] 콜백 처리 실패:', error);
       
-      // 프론트엔드로 리다이렉트 (실패)
-      const redirectUrl = `http://localhost:3000/auth/callback?` +
+      const redirectUrl = `${this.frontendUrl}/auth/callback?` +
         `provider=kakao` +
         `&success=false` +
         `&error=${encodeURIComponent(error.message)}`;
@@ -118,10 +106,6 @@ export class UsersController {
     }
   }
 
-  /**
-   * Kakao 인증 URL 가져오기
-   * GET /users/auth/kakao/url
-   */
   @Get('auth/kakao/url')
   async getKakaoAuthUrl(@Query('roomId') roomId?: string) {
     return {
@@ -134,11 +118,6 @@ export class UsersController {
   // Instagram OAuth
   // ============================================
   
-
-  /**
-   * Instagram OAuth 콜백
-   * GET /users/auth/instagram/callback
-   */
   @Get('auth/instagram/callback')
   async instagramCallback(
     @Query('code') code: string, 
@@ -150,19 +129,17 @@ export class UsersController {
       
       const result = await this.usersService.handleSocialLogin('instagram', roomId, code);
       
-      // 프론트엔드로 리다이렉트 (성공)
-      const redirectUrl = `http://localhost:3000/auth/callback?` +
+      // ✅ 환경 변수 사용
+      const redirectUrl = `${this.frontendUrl}/auth/callback?` +
         `provider=instagram` +
         `&success=true` +
-        // `&userId=${result.user.id}` +
         `&roomId=${roomId || ''}`;
       
       return res.redirect(redirectUrl);
     } catch (error) {
       console.error('❌ [Instagram] 콜백 처리 실패:', error);
       
-      // 프론트엔드로 리다이렉트 (실패)
-      const redirectUrl = `http://localhost:3000/auth/callback?` +
+      const redirectUrl = `${this.frontendUrl}/auth/callback?` +
         `provider=instagram` +
         `&success=false` +
         `&error=${encodeURIComponent(error.message)}`;
@@ -171,10 +148,6 @@ export class UsersController {
     }
   }
 
-  /**
-   * Instagram 인증 URL 가져오기
-   * GET /users/auth/instagram/url
-   */
   @Get('auth/instagram/url')
   async getInstagramAuthUrl(@Query('roomId') roomId?: string) {
     return {
@@ -182,63 +155,53 @@ export class UsersController {
       roomId
     };
   }
-typescript// ===== TikTok OAuth =====
 
-/**
- * TikTok OAuth 콜백
- * GET /users/auth/tiktok/callback
- */
-@Get('auth/tiktok/callback')
-async tiktokCallback(
-  @Query('code') code: string, 
-  @Query('state') roomId: string,
-  @Res() res: Response
-) {
-  try {
-    console.log('📥 [TikTok] OAuth 콜백:', { hasCode: !!code, roomId });
-    
-    const result = await this.usersService.handleSocialLogin('tiktok', roomId, code);
-    
-    // 프론트엔드로 리다이렉트 (성공)
-    const redirectUrl = `http://localhost:3000/auth/callback?` +
-      `provider=tiktok` +
-      `&success=true` +
-      // `&userId=${result.userId}` +
-      `&roomId=${roomId || ''}`;
-    
-    return res.redirect(redirectUrl);
-  } catch (error) {
-    console.error('❌ [TikTok] 콜백 처리 실패:', error);
-    
-    // 프론트엔드로 리다이렉트 (실패)
-    const redirectUrl = `http://localhost:3000/auth/callback?` +
-      `provider=tiktok` +
-      `&success=false` +
-      `&error=${encodeURIComponent(error.message)}`;
-    
-    return res.redirect(redirectUrl);
+  // ============================================
+  // TikTok OAuth
+  // ============================================
+
+  @Get('auth/tiktok/callback')
+  async tiktokCallback(
+    @Query('code') code: string, 
+    @Query('state') roomId: string,
+    @Res() res: Response
+  ) {
+    try {
+      console.log('📥 [TikTok] OAuth 콜백:', { hasCode: !!code, roomId });
+      
+      const result = await this.usersService.handleSocialLogin('tiktok', roomId, code);
+      
+      // ✅ 환경 변수 사용
+      const redirectUrl = `${this.frontendUrl}/auth/callback?` +
+        `provider=tiktok` +
+        `&success=true` +
+        `&roomId=${roomId || ''}`;
+      
+      return res.redirect(redirectUrl);
+    } catch (error) {
+      console.error('❌ [TikTok] 콜백 처리 실패:', error);
+      
+      const redirectUrl = `${this.frontendUrl}/auth/callback?` +
+        `provider=tiktok` +
+        `&success=false` +
+        `&error=${encodeURIComponent(error.message)}`;
+      
+      return res.redirect(redirectUrl);
+    }
   }
-}
 
-/**
- * TikTok 인증 URL 가져오기
- * GET /users/auth/tiktok/url
- */
-@Get('auth/tiktok/url')
-async getTikTokAuthUrl(@Query('roomId') roomId?: string) {
-  return {
-    authUrl: this.usersService.getTikTokAuthUrl(roomId),
-    roomId
-  };
-}
+  @Get('auth/tiktok/url')
+  async getTikTokAuthUrl(@Query('roomId') roomId?: string) {
+    return {
+      authUrl: this.usersService.getTikTokAuthUrl(roomId),
+      roomId
+    };
+  }
+
   // ============================================
   // 기타 엔드포인트
   // ============================================
 
-  /**
-   * 회원가입
-   * POST /users/signup
-   */
   @Post('signup')
   @HttpCode(HttpStatus.CREATED)
   async signup(@Body() createUserDto: CreateUserDto) {
@@ -246,10 +209,6 @@ async getTikTokAuthUrl(@Query('roomId') roomId?: string) {
     return await this.usersService.createUser(createUserDto);
   }
 
-  /**
-   * 사용자 정보 조회
-   * GET /users/:userId
-   */
   @Get(':userId')
   async getUser(@Param('userId') userId: string) {
     console.log('📥 [UsersController] 사용자 조회:', userId);

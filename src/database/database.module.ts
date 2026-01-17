@@ -1,18 +1,15 @@
-// 📍 위치: src/database/database.module.ts 확인/수정
+// 📍 src/database/database.module.ts
 
 import { Module } from '@nestjs/common';
 import { DatabaseSyncService } from './database-sync.service';
-import { Pool } from 'pg'; // 🆕 추가
+import { Pool } from 'pg';
 
 const poolProvider = {
   provide: Pool,
   useFactory: () => {
+    // ✅ 환경 변수 사용
     return new Pool({
-      host: '127.0.0.1',
-      port: 5432,
-      database: 'ens_db',
-      user: 'postgres',
-      password: '1234',
+      connectionString: process.env.DATABASE_URL || 'postgresql://postgres:1234@127.0.0.1:5432/ens_db',
     });
   },
 };
@@ -20,11 +17,11 @@ const poolProvider = {
 @Module({
   providers: [
     DatabaseSyncService,
-    poolProvider, // 🆕 추가
+    poolProvider,
   ],
   exports: [
     DatabaseSyncService,
-    Pool, // 🆕 Pool을 export해야 다른 모듈에서 사용 가능
+    Pool,
   ],
 })
 export class DatabaseModule {}

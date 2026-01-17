@@ -1,9 +1,9 @@
 import { Redis } from 'ioredis';
 
-// Publisher 인스턴스 (메시지 발행용)
-export const redisPublisher = new Redis({
-  host: process.env.REDIS_HOST || 'localhost',
-  port: parseInt(process.env.REDIS_PORT || '6379'),
+// ✅ REDIS_URL만 사용 (가장 간단)
+const redisConfig = process.env.REDIS_URL || 'redis://localhost:6379';
+
+export const redisPublisher = new Redis(redisConfig, {
   retryStrategy: (times) => {
     const delay = Math.min(times * 50, 2000);
     return delay;
@@ -11,7 +11,7 @@ export const redisPublisher = new Redis({
 });
 
 redisPublisher.on('connect', () => {
-  console.log('✅ [Redis Publisher] Connected');
+  console.log('✅ [Redis Publisher] Connected to:', redisConfig);
 });
 
 redisPublisher.on('error', (err) => {
