@@ -20,14 +20,11 @@ export class DatabaseSyncService {
   //   });
   // }
 
-
-  constructor() {
+constructor() {
   this.pool = new Pool({
     connectionString: process.env.DATABASE_URL || 'postgresql://postgres:1234@127.0.0.1:5432/ens_db',
-    ssl: process.env.DATABASE_URL ? { rejectUnauthorized: false } : false,
   });
 }
-
   // 🚀 사용자 세션 등록
   async registerUserSession(
     userId: string,
