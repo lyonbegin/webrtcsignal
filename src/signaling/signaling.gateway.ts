@@ -1,6 +1,7 @@
 import {
   ConnectedSocket,
   MessageBody,
+
   OnGatewayConnection,
   OnGatewayDisconnect,
   OnGatewayInit,
@@ -82,6 +83,8 @@ export class SignalingGateway
   ) {}
 
   async afterInit(server: Server) {
+
+
     console.log('🚀 [Gateway] 서버 초기화 중... DB 데이터와 WebRTC 엔진 동기화 시작');
     await Promise.all([
       this.recoveryService.initializationDone,
@@ -90,6 +93,11 @@ export class SignalingGateway
 
 
   this.server = server;
+
+
+  server.on('connection', (client: Socket) => {
+      this.handleConnectTransport(client);
+    });
     
     // 🆕 UnifiedSessionService에 server 인스턴스 전달
     this.unifiedSessionService.setServer(server);
@@ -1229,49 +1237,86 @@ async handleJoinChannel(
     }
     return { left: true };
   }
-  @SubscribeMessage('connect-transport')
-  async handleConnectTransport(
-    @MessageBody() data,
-    @ConnectedSocket() client: Socket,
-  ) {
-    const { roomId, peerId, dtlsParameters, transportId } = data;
-   console.log(`[DEBUG] connect-transport received for room: '${roomId}', peer: '${peerId}', transportId: '${transportId}'`);
 
-    const room = this.roomService.getRoom(roomId);
-    if (!room) {
-     console.error(`[DEBUG] connect-transport error: Room '${roomId}' not found.`);
-      return { error: 'Room not found' };
-    }
-    console.log(`[DEBUG] Room '${roomId}' found. Peers in room: ${Array.from(room.peers.keys()).join(', ')}`);
 
-    const peer = room.peers.get(peerId);
-    if (!peer) {
-      console.error(`[DEBUG] connect-transport error: Peer '${peerId}' not found in room '${roomId}' after room lookup.`);
-      console.error(`[DEBUG] Available transports for peer '${peerId}':`, Array.from(peer.transports.keys()));
-      return { error: 'Peer not found' };
-    }
-    console.log(`[DEBUG] Peer '${peerId}' found. Transports for this peer: ${Array.from(peer.transports.keys()).join(', ')}`);
 
-    const transportData = peer.transports.get(transportId);
-    if (!transportData) {
-      console.error(`[DEBUG] connect-transport error: Transport '${transportId}' not found for peer '${peerId}' in room '${roomId}'.`);
-      console.error(`[DEBUG] Available transports for peer '${peerId}':`, Array.from(peer.transports.keys()));
-      return { error: 'Transport not found' };
-    }
-   console.log(`[DEBUG] Transport '${transportId}' found for peer '${peerId}'.`);
+  // @SubscribeMessage('connect-transport')
 
-    try {
-      await transportData.transport.connect({ dtlsParameters });
-      console.log(`>> transport ${transportId} connected for peer ${peerId}`);
-      return { connected: true };
-    } catch (error) {
-      console.error('connect-transport error:', error);
-      client.emit('connect-transport-error', { error: error.message });
-      return { error: error.message };
-    }
+
+  // async handleConnectTransport(
+  //   @MessageBody() data,
+  //   @ConnectedSocket() client: Socket,
+  // ) {
+  //   const { roomId, peerId, dtlsParameters, transportId } = data;
+  //  console.log(`[DEBUG] connect-transport received for room: '${roomId}', peer: '${peerId}', transportId: '${transportId}'`);
+
+  //   const room = this.roomService.getRoom(roomId);
+  //   if (!room) {
+  //    console.error(`[DEBUG] connect-transport error: Room '${roomId}' not found.`);
+  //     return { error: 'Room not found' };
+  //   }
+  //   console.log(`[DEBUG] Room '${roomId}' found. Peers in room: ${Array.from(room.peers.keys()).join(', ')}`);
+
+  //   const peer = room.peers.get(peerId);
+  //   if (!peer) {
+  //     console.error(`[DEBUG] connect-transport error: Peer '${peerId}' not found in room '${roomId}' after room lookup.`);
+  //     console.error(`[DEBUG] Available transports for peer '${peerId}':`, Array.from(peer.transports.keys()));
+  //     return { error: 'Peer not found' };
+  //   }
+  //   console.log(`[DEBUG] Peer '${peerId}' found. Transports for this peer: ${Array.from(peer.transports.keys()).join(', ')}`);
+
+  //   const transportData = peer.transports.get(transportId);
+  //   if (!transportData) {
+  //     console.error(`[DEBUG] connect-transport error: Transport '${transportId}' not found for peer '${peerId}' in room '${roomId}'.`);
+  //     console.error(`[DEBUG] Available transports for peer '${peerId}':`, Array.from(peer.transports.keys()));
+  //     return { error: 'Transport not found' };
+  //   }
+  //  console.log(`[DEBUG] Transport '${transportId}' found for peer '${peerId}'.`);
+
+  //   try {
+  //     await transportData.transport.connect({ dtlsParameters });
+  //     console.log(`>> transport ${transportId} connected for peer ${peerId}`);
+  //     return { connected: true };
+  //   } catch (error) {
+  //     console.error('connect-transport error:', error);
+  //     client.emit('connect-transport-error', { error: error.message });
+  //     return { error: error.message };
+  //   }
+  // }
+
+private handleConnectTransport(client: Socket) {
+    client.on('connect-transport', async (data: any, callback: (res: any) => void) => {
+      const { roomId, peerId, dtlsParameters, transportId } = data;
+      console.log(`[DEBUG] connect-transport for room: ${roomId}`);
+      
+      try {
+        const room = this.roomService.getRoom(roomId);
+        if (!room) {
+          callback({ error: 'Room not found' });
+          return;
+        }
+        
+        const peer = room.peers.get(peerId);
+        if (!peer) {
+          callback({ error: 'Peer not found' });
+          return;
+        }
+        
+        const transportData = peer.transports.get(transportId);
+        if (!transportData) {
+          callback({ error: 'Transport not found' });
+          return;
+        }
+        
+        await transportData.transport.connect({ dtlsParameters });
+        console.log(`>> transport ${transportId} connected`);
+        callback({ connected: true });  // ✅ 직접 callback!
+        
+      } catch (error) {
+        callback({ error: error.message });
+      }
+    });
   }
-
-
 
 
   
@@ -1493,7 +1538,7 @@ async handleProduce(
   }
 
 
-  
+
 
   if (!roomId || typeof roomId !== 'string' || roomId.trim() === '') {
     console.error(`[DEBUG] produce error: Invalid roomId received: '${roomId}'`);
