@@ -1492,6 +1492,9 @@ async handleProduce(
     return { error: 'User session not found' };
   }
 
+
+  
+
   if (!roomId || typeof roomId !== 'string' || roomId.trim() === '') {
     console.error(`[DEBUG] produce error: Invalid roomId received: '${roomId}'`);
     return { error: 'Invalid room ID provided for produce.' };  // ✅ 수정 1
