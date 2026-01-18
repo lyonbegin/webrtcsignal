@@ -152,9 +152,9 @@ class Application {
   // 서버 시작 로그 출력
   startLog() {
 
-     console.log('Railway PORT:', process.env.PORT); // Railway가 할당한 포트 출력
+     console.log('Railwarrry PORT:', process.env.PORT); // Railway가 할당한 포트 출력
 
-     
+
     if (this.DEV_MODE) {
       this.logger.log(`✅ Server on ${this.Domain}:${this.PORT}`);
     } else {
