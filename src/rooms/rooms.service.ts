@@ -7,15 +7,12 @@ import { RecoveryService } from '../recovery/recovery.service';
 export class RoomsService {
   private pool: Pool;
 
-  constructor(
+ constructor(
     private recoveryService: RecoveryService,
   ) {
+    // ✅ 환경 변수 사용
     this.pool = new Pool({
-      host: '127.0.0.1',
-      port: 5432,
-      database: 'ens_db',
-      user: 'postgres',
-      password: '1234',
+      connectionString: process.env.DATABASE_URL || 'postgresql://postgres:1234@127.0.0.1:5432/ens_db',
     });
 
     console.log('✅ [RoomsService] Initialized');

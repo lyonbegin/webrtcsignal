@@ -51,22 +51,16 @@ export class RecoveryService implements OnModuleInit {
   public readonly initializationDone: Promise<void>;
 
 
-  constructor() {
+constructor() {
+  this.initializationDone = new Promise((resolve) => {
+    this.initResolve = resolve;
+  });
 
-    this.initializationDone = new Promise((resolve) => {
-      this.initResolve = resolve;
-    });
-
-
-    this.pool = new Pool({
-      host: '127.0.0.1',
-      port: 5432,
-      database: 'ens_db',
-      user: 'postgres',
-      password: '1234',
-    });
-  }
-
+  // ✅ 환경 변수 사용
+  this.pool = new Pool({
+    connectionString: process.env.DATABASE_URL || 'postgresql://postgres:1234@127.0.0.1:5432/ens_db',
+  });
+}
   // 1. 서버 시작 시 DB 데이터 복원
   async onModuleInit() {
     console.log('');
@@ -74,7 +68,7 @@ export class RecoveryService implements OnModuleInit {
     console.log('🔄 [Recovery] 서버 상태 복원 시작...');
     console.log('━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━');
     
-    await this.recoverServerState();
+    // await this.recoverServerState();
 
     // 🚀 [추가] 로직이 다 끝난 후, 기다리고 있는 녀석들에게 "완료됐다"고 알림
     this.initResolve();
@@ -273,6 +267,11 @@ removeUserFromAllRooms(userId: string): void {
     console.log(`🗑️ [Memory] 방 삭제 완료: ${roomId}`);
   }
 
+
+
+
+
+  
   // 🆕 방 참여자 추가
   addParticipantToRoom(roomId: string, userId: string) {
     const user = this.usersMemory.get(userId);

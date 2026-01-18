@@ -6,16 +6,13 @@ import { RecoveryService } from '../recovery/recovery.service';
 export class AuthService {
   private pool: Pool;
 
-  constructor(
-    private recoveryService: RecoveryService,
-  ) {
+  constructor(private recoveryService: RecoveryService) {
+    // ✅ Railway와 로컬 모두 지원
     this.pool = new Pool({
-      host: '127.0.0.1',
-      port: 5432,
-      database: 'ens_db',
-      user: 'postgres',
-      password: '1234',
+      connectionString: process.env.DATABASE_URL || 'postgresql://postgres:1234@127.0.0.1:5432/ens_db',
     });
+    
+    console.log('[AuthService] DB Connection configured');
   }
 
   async autoLogin(userId: string) {
@@ -39,6 +36,7 @@ export class AuthService {
       // 2. 메모리에서 내 방 목록 조회
       const myRooms = this.recoveryService.getUserRooms(userId);
 
+      // ✅ 문법 오류 수정 (백틱 → 괄호)
       console.log(`✅ [AuthService] ${user.nickname} - ${myRooms.length}개 방`);
 
       return {

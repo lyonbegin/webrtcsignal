@@ -698,9 +698,9 @@ async handleCreateDataProducer(
         appData?: any;
     },
 ): Promise<any> {
-    // console.log(`[SERVER_DATAPRODUCER] Received 'create-data-producer' request from peer ${peerId} in room ${roomId}.`);
-    // console.log(`[SERVER_DATAPRODUCER] transportId: ${transportId}, label: ${label}, protocol: ${protocol}`);
-    // console.log(`[SERVER_DATAPRODUCER] SCTP Stream Parameters: ${JSON.stringify(sctpStreamParameters)}, AppData: ${JSON.stringify(appData)}`);
+    console.log(`[SERVER_DATAPRODUCER] Received 'create-data-producer' request from peer ${peerId} in room ${roomId}.`);
+    console.log(`[SERVER_DATAPRODUCER] transportId: ${transportId}, label: ${label}, protocol: ${protocol}`);
+    console.log(`[SERVER_DATAPRODUCER] SCTP Stream Parameters: ${JSON.stringify(sctpStreamParameters)}, AppData: ${JSON.stringify(appData)}`);
 
     try {
         const room = this.roomService.getRoom(roomId);
@@ -735,11 +735,11 @@ async handleCreateDataProducer(
             appData: finalAppData,  // 🆕 병합된 appData 사용
         });
 
-        // console.log(`[SERVER_DATAPRODUCER] DataProducer created successfully for peer ${peerId}:`);
-        // console.log(`[SERVER_DATAPRODUCER]   ID: ${dataProducer.id}`);
-        // console.log(`[SERVER_DATAPRODUCER]   Label: ${dataProducer.label}`);
-        // console.log(`[SERVER_DATAPRODUCER]   Protocol: ${dataProducer.protocol}`);
-        // console.log(`[SERVER_DATAPRODUCER]   AppData:`, finalAppData);  // 🆕 로그
+        console.log(`[SERVER_DATAPRODUCER] DataProducer created successfully for peer ${peerId}:`);
+        console.log(`[SERVER_DATAPRODUCER]   ID: ${dataProducer.id}`);
+        console.log(`[SERVER_DATAPRODUCER]   Label: ${dataProducer.label}`);
+        console.log(`[SERVER_DATAPRODUCER]   Protocol: ${dataProducer.protocol}`);
+        console.log(`[SERVER_DATAPRODUCER]   AppData:`, finalAppData);  // 🆕 로그
 
         if (!peer.dataProducers) {
             peer.dataProducers = new Map();
@@ -911,9 +911,9 @@ if (!userSession) {
               appData: targetDataProducerInstance.appData, // appData는 전달될 수 있음
           });
 
-          // console.log(`[SERVER_DATACONSUMER] DataConsumer created for peer ${peerId}:`);
-          // console.log(`[SERVER_DATACONSUMER]   ID: ${dataConsumer.id}`);
-          // console.log(`[SERVER_DATACONSUMER]   DataProducerID: ${dataConsumer.dataProducerId}`);
+          console.log(`[SERVER_DATACONSUMER] DataConsumer created for peer ${peerId}:`);
+          console.log(`[SERVER_DATACONSUMER]   ID: ${dataConsumer.id}`);
+          console.log(`[SERVER_DATACONSUMER]   DataProducerID: ${dataConsumer.dataProducerId}`);
 
 
           this.unifiedSessionService.trackMediaSoupResource(
