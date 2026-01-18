@@ -41,9 +41,9 @@ class Application {
     this.PORT = process.env.PORT || '5555';
     // CORS 허용 Origin 목록 설정 (환경 변수 또는 기본값)
     // http://localhost:3000과 https://localhost:3000을 명시적으로 포함하여 CORS 오류 해결
-    // this.corsOriginList = ['http://localhost:4321', 'https://localhost:4321','http://localhost:3000', 'https://localhost:3000','http://localhost:3001', 'https://localhost:3001', '*']
+    this.corsOriginList = ['http://localhost:4321', 'https://localhost:4321','http://localhost:3000', 'https://localhost:3000','http://localhost:3001', 'https://localhost:3001', '*']
    
-    this.corsOriginList = ['*'];
+
     // 관리자 계정 정보 설정
     this.ADMIN_USER = process.env.ADMIN_USER || 'username';
     this.ADMIN_PASSWORD = process.env.ADMIN_PASSWORD || '1234';
@@ -151,6 +151,10 @@ class Application {
 
   // 서버 시작 로그 출력
   startLog() {
+
+     console.log('Railway PORT:', process.env.PORT); // Railway가 할당한 포트 출력
+
+     
     if (this.DEV_MODE) {
       this.logger.log(`✅ Server on ${this.Domain}:${this.PORT}`);
     } else {
