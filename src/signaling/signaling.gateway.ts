@@ -1235,14 +1235,14 @@ async handleJoinChannel(
     @ConnectedSocket() client: Socket,
   ) {
     const { roomId, peerId, dtlsParameters, transportId } = data;
-    // console.log(`[DEBUG] connect-transport received for room: '${roomId}', peer: '${peerId}', transportId: '${transportId}'`);
+   console.log(`[DEBUG] connect-transport received for room: '${roomId}', peer: '${peerId}', transportId: '${transportId}'`);
 
     const room = this.roomService.getRoom(roomId);
     if (!room) {
-      // console.error(`[DEBUG] connect-transport error: Room '${roomId}' not found.`);
+     console.error(`[DEBUG] connect-transport error: Room '${roomId}' not found.`);
       return { error: 'Room not found' };
     }
-    // console.log(`[DEBUG] Room '${roomId}' found. Peers in room: ${Array.from(room.peers.keys()).join(', ')}`);
+    console.log(`[DEBUG] Room '${roomId}' found. Peers in room: ${Array.from(room.peers.keys()).join(', ')}`);
 
     const peer = room.peers.get(peerId);
     if (!peer) {
@@ -1250,7 +1250,7 @@ async handleJoinChannel(
       console.error(`[DEBUG] Available transports for peer '${peerId}':`, Array.from(peer.transports.keys()));
       return { error: 'Peer not found' };
     }
-    // console.log(`[DEBUG] Peer '${peerId}' found. Transports for this peer: ${Array.from(peer.transports.keys()).join(', ')}`);
+    console.log(`[DEBUG] Peer '${peerId}' found. Transports for this peer: ${Array.from(peer.transports.keys()).join(', ')}`);
 
     const transportData = peer.transports.get(transportId);
     if (!transportData) {
@@ -1258,11 +1258,11 @@ async handleJoinChannel(
       console.error(`[DEBUG] Available transports for peer '${peerId}':`, Array.from(peer.transports.keys()));
       return { error: 'Transport not found' };
     }
-    // console.log(`[DEBUG] Transport '${transportId}' found for peer '${peerId}'.`);
+   console.log(`[DEBUG] Transport '${transportId}' found for peer '${peerId}'.`);
 
     try {
       await transportData.transport.connect({ dtlsParameters });
-      // console.log(`>> transport ${transportId} connected for peer ${peerId}`);
+      console.log(`>> transport ${transportId} connected for peer ${peerId}`);
       return { connected: true };
     } catch (error) {
       console.error('connect-transport error:', error);
