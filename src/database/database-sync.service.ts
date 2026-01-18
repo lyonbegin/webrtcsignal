@@ -9,16 +9,24 @@ import { Pool } from 'pg';
 export class DatabaseSyncService {
   private pool: Pool;
 
+  // constructor() {
+  //   // 🔥 기존 PostgreSQL 설정 재사용 (AuthService와 동일하게 설정)
+  //   this.pool = new Pool({
+  //     host: '127.0.0.1',
+  //     port: 5432,
+  //     database: 'ens_db',
+  //     user: 'postgres',
+  //     password: '1234',
+  //   });
+  // }
+
+
   constructor() {
-    // 🔥 기존 PostgreSQL 설정 재사용 (AuthService와 동일하게 설정)
-    this.pool = new Pool({
-      host: '127.0.0.1',
-      port: 5432,
-      database: 'ens_db',
-      user: 'postgres',
-      password: '1234',
-    });
-  }
+  this.pool = new Pool({
+    connectionString: process.env.DATABASE_URL || 'postgresql://postgres:1234@127.0.0.1:5432/ens_db',
+    ssl: process.env.DATABASE_URL ? { rejectUnauthorized: false } : false,
+  });
+}
 
   // 🚀 사용자 세션 등록
   async registerUserSession(
