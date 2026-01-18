@@ -1479,61 +1479,47 @@ async handleConsumeData(
 
 
 
-  @SubscribeMessage('produce')
-  async handleProduce(
-    @MessageBody() data: { roomId: string; peerId: string; kind: 'audio' | 'video'; transportId: string; rtpParameters: any ,appData: any; },
-    @ConnectedSocket() client: Socket,
-  ) {
-    const { roomId, peerId, kind, transportId, rtpParameters,appData } = data;
-   console.log(`[DEBUG] Produce request received for room: '${roomId}', peer: '${peerId}', kind: '${kind}', appData: '${appData}'`);
-
-
+@SubscribeMessage('produce')
+async handleProduce(
+  @MessageBody() data: { roomId: string; peerId: string; kind: 'audio' | 'video'; transportId: string; rtpParameters: any ,appData: any; },
+  @ConnectedSocket() client: Socket,
+) {
+  const { roomId, peerId, kind, transportId, rtpParameters, appData } = data;
+  console.log(`[DEBUG] Produce request received for room: '${roomId}', peer: '${peerId}', kind: '${kind}', appData: '${appData}'`);
 
   const userSession = this.unifiedSessionService.getUserBySocket(client.id);
   if (!userSession) {
     return { error: 'User session not found' };
   }
 
+  if (!roomId || typeof roomId !== 'string' || roomId.trim() === '') {
+    console.error(`[DEBUG] produce error: Invalid roomId received: '${roomId}'`);
+    return { error: 'Invalid room ID provided for produce.' };  // ✅ 수정 1
+  }
 
+  try {
+    const producerId = await this.producerConsumerService.createProducer({
+      roomId,
+      peerId,
+      transportId,
+      kind,
+      rtpParameters,
+      appData: { ...appData }
+    });
 
-
-
-    if (!roomId || typeof roomId !== 'string' || roomId.trim() === '') {
-      console.error(`[DEBUG] produce error: Invalid roomId received: '${roomId}'`);
-      client.emit('produce-error', { error: 'Invalid room ID provided for produce.' });
-      return;
-    }
-
-    try {
-      const producerId = await this.producerConsumerService.createProducer({
-        roomId,
-        peerId,
-        transportId,
-        kind,
-        rtpParameters,
-
-        appData: { ...appData }
-        
-      });
-
-this.unifiedSessionService.trackMediaSoupResource(
+    this.unifiedSessionService.trackMediaSoupResource(
       userSession.userId, roomId, 'producer', producerId
     );
 
+    client.to(roomId).emit('new-producer', { producerId, peerId, kind, roomId, appData });  // ✅ 수정 2
+    console.log(`📢 [PRODUCE] Notified room ${roomId} about new ${kind} producer`);  // ✅ 수정 3
 
-
-
-
-      // 변경: new-producer 이벤트에 roomId도 함께 전송
-      client.to(roomId).emit('new-producer', { producerId, peerId, kind, roomId });
-      // console.log(`Producer ${producerId} created for peer ${peerId}, kind ${kind} in room ${roomId}`);
-
-      return { producerId };
-    } catch (error) {
-      console.error(`produce error for client ${client.id} in room '${roomId}':`, error);
-      client.emit('produce-error', { error: error.message });
-    }
+    return { producerId };
+  } catch (error) {
+    console.error(`produce error for client ${client.id} in room '${roomId}':`, error);
+    return { error: error.message };  // ✅ 수정 4
   }
+}
 
   @SubscribeMessage('consume')
   async handleConsume(@MessageBody() data, @ConnectedSocket() client: Socket) {
