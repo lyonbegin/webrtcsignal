@@ -246,6 +246,8 @@ async joinRoom({ roomId, userId }: { roomId: string; userId: string }) {
         const result = await client.query(query, [roomId, userId]);
         
         await client.query('COMMIT');
+
+        
         
         // 3. 메모리 업데이트
         // this.recoveryService.addParticipantToRoom(roomId, userId);
