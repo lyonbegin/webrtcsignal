@@ -1,62 +1,53 @@
 // src/mediasoup/transport/transport.service.ts
 import { Injectable } from '@nestjs/common';
+
+
 import { RoomService } from '../room/room.service'; // RoomService 경로 확인
 import { ITransportOptions } from './transport.interface'; // ITransportOptions 경로 확인
 import { WebRtcTransport } from 'mediasoup/node/lib/types';
 import { webRtcTransport_options } from '../media.config'; // media.config 경로 확인
 import { Socket } from 'socket.io'; // Socket 타입 import 추가
+import * as dns from 'dns';
+import * as util from 'util';
+const lookup = util.promisify(dns.lookup);
 
 @Injectable()
 export class TransportService {
-  constructor(private readonly roomService: RoomService) {}
 
-  // public async createWebRtcTransport(
-  //   roomId: string,
-  //   peerId: string,
-  //   direction: 'send' | 'recv',
-  //   client: Socket, // <-- 추가: client Socket 인자를 받도록 시그니처 변경
-  // ): Promise<ITransportOptions> {
-  //   const room = this.roomService.getRoom(roomId);
-  //   if (!room) {
-  //     throw new Error(`Room ${roomId} not found`);
-  //   }
+  private ipCache = new Map<string, { ip: string; timestamp: number }>();
+  private readonly CACHE_TTL = 5 * 60 * 1000; // 5분
 
-  //   const transport: WebRtcTransport =
-  //     await room.router.router.createWebRtcTransport({
-  //       ...webRtcTransport_options,
-  //       enableSctp: true,
-  //       numSctpStreams: { OS: 1024, MIS: 1024 },
-  //       appData: {
-  //         peerId,
-  //         clientDirection: direction,
-  //       },
-  //     });
+  constructor(
+ 
+    private readonly roomService: RoomService) {}
 
-  //   // --- 수정: roomService.addPeerToRoom 호출 시 client 인자 전달 ---
-  //   // 이 호출은 Peer 객체가 Room에 추가되지 않았을 경우에만 유효합니다.
-  //   // SignalingGateway의 handleJoinChannel에서 이미 addPeerToRoom을 호출하므로,
-  //   // 이 부분은 TransportService의 책임이 아니라면 제거하거나,
-  //   // Peer가 이미 존재하는 경우 Peer 객체를 업데이트하는 로직으로 변경해야 합니다.
-  //   // 현재 구조에서는 handleJoinChannel에서 Peer를 추가하고, TransportService는 Transport만 생성/저장하는 것이 더 깔끔합니다.
-  //   // **여기서는 오류 해결을 위해 client 인자만 추가하고, 구조 변경은 SignalingGateway에서 처리한다고 가정합니다.**
-  //   this.roomService.addPeerToRoom(roomId, peerId, client); 
-  //   // --- 수정 끝 ---
+  /**
+   * ✅ 도메인을 IP로 변환 (캐시 사용)
+   */
+  private async resolveToIp(domain: string): Promise<string> {
+    // 캐시 확인
+    const cached = this.ipCache.get(domain);
+    if (cached && Date.now() - cached.timestamp < this.CACHE_TTL) {
+      console.log(`🔄 [DNS] Using cached IP for ${domain}: ${cached.ip}`);
+      return cached.ip;
+    }
 
-  //   const peer = room.peers.get(peerId)!; // Peer는 이미 roomService.addPeerToRoom에서 추가되었다고 가정
-  //   peer.transports.set(transport.id, { transport, type: direction });
+    // DNS 조회
+    try {
+      const { address } = await lookup(domain, { family: 4 }); // IPv4만 사용
+      console.log(`🔍 [DNS] Resolved ${domain} → ${address}`);
+      
+      // 캐시 저장
+      this.ipCache.set(domain, { ip: address, timestamp: Date.now() });
+      
+      return address;
+    } catch (error) {
+      console.error(`❌ [DNS] Failed to resolve ${domain}:`, error.message);
+      throw new Error(`Cannot resolve domain: ${domain}`);
+    }
+  }
 
-  //   const options: ITransportOptions = {
-  //     id: transport.id,
-  //     iceParameters: transport.iceParameters,
-  //     iceCandidates: transport.iceCandidates,
-  //     dtlsParameters: transport.dtlsParameters,
-  //     sctpParameters: transport.sctpParameters, // SCTP 파라미터도 클라이언트에 전달
-  //   };
-    
-  //   // console.log(`Created WebRtcTransport ( id: ${transport.id}). Options for client:`, options);
-  //   return options;
-  // }
-public async createWebRtcTransport(
+  public async createWebRtcTransport(
     roomId: string,
     peerId: string,
     direction: 'send' | 'recv',
@@ -74,25 +65,34 @@ public async createWebRtcTransport(
     // 1. 환경 감지
     const isRailway = !!process.env.RAILWAY_ENVIRONMENT;
 
-    // 2. IP 설정
-    const listenIps = isRailway
-      ? [
-          {
-            ip: '0.0.0.0',
-            // ✅ Railway 공인 도메인 사용 (https:// 제거)
-            announcedIp: (
-              process.env.RAILWAY_PUBLIC_DOMAIN?.replace(/^https?:\/\//, '') 
-              || process.env.MEDIASOUP_ANNOUNCED_IP
-              || 'webrtcsignal-production.up.railway.app'  // 백업 기본값
-            ),
-          },
-        ]
-      : [
-          {
-            ip: '0.0.0.0',
-            announcedIp: '127.0.0.1',
-          },
-        ];
+    // 2. IP 설정 (✅ DNS Lookup 적용)
+    let announcedIp = '127.0.0.1'; // 기본값
+
+    if (isRailway) {
+      // Railway 도메인 가져오기
+      const domain = process.env.RAILWAY_PUBLIC_DOMAIN?.replace(/^https?:\/\//, '') 
+                     || process.env.RAILWAY_STATIC_URL?.replace(/^https?:\/\//, '')
+                     || 'webrtcsignal-production.up.railway.app';
+      
+      // ✅ 도메인을 실제 숫자 IP로 변환
+      try {
+        announcedIp = await this.resolveToIp(domain);
+      } catch (error) {
+        console.error(`❌ [Transport] DNS lookup failed for ${domain}, using fallback`);
+        // Fallback: 도메인 그대로 사용 (비권장이지만 일단 시도)
+        announcedIp = domain;
+      }
+    } else if (process.env.MEDIASOUP_ANNOUNCED_IP) {
+      // 로컬 환경
+      announcedIp = process.env.MEDIASOUP_ANNOUNCED_IP;
+    }
+
+    const listenIps = [
+      {
+        ip: '0.0.0.0',
+        announcedIp: announcedIp, // ✅ 이제 숫자 IP!
+      },
+    ];
 
     // 3. Transport 옵션 설정
     const transportOptions: any = {
@@ -100,11 +100,13 @@ public async createWebRtcTransport(
       // ✅ Railway: UDP 끄기, TCP만 사용
       enableUdp: !isRailway,   
       enableTcp: true,         
-      preferUdp: !isRailway,   
+      preferUdp: !isRailway,
+      preferTcp: isRailway,    // ✅ Railway에서는 TCP 우선
       // 대역폭 설정
       initialAvailableOutgoingBitrate: 1000000,
       minimumAvailableOutgoingBitrate: 600000,
       maxSctpMessageSize: 262144,
+      maxIncomingBitrate: 1500000,
       // SCTP (DataChannel용)
       enableSctp: true,
       numSctpStreams: { OS: 1024, MIS: 1024 },
@@ -116,10 +118,10 @@ public async createWebRtcTransport(
     };
 
     console.log(`🔧 [Transport] Creating ${direction} transport for ${peerId}:`, {
-      environment: isRailway ? 'Railway' : 'Local',
+      environment: isRailway ? 'Railway (TCP only)' : 'Local (UDP+TCP)',
       enableUdp: transportOptions.enableUdp,
       enableTcp: transportOptions.enableTcp,
-      announcedIp: listenIps[0].announcedIp,
+      announcedIp: announcedIp,  // ✅ 로그에 실제 IP 표시
     });
 
     // ============================================================
@@ -127,6 +129,22 @@ public async createWebRtcTransport(
     // ============================================================
 
     const transport: WebRtcTransport = await room.router.router.createWebRtcTransport(transportOptions);
+
+    // ✅ Transport 이벤트 리스너 추가 (디버깅용)
+    transport.on('dtlsstatechange', (dtlsState) => {
+      console.log(`🔐 [Transport] DTLS state changed to ${dtlsState} for ${peerId}`);
+      if (dtlsState === 'closed') {
+        console.log(`🔒 [Transport] ${direction} transport closed for ${peerId}`);
+      }
+    });
+
+    transport.on('icestatechange', (iceState) => {
+      console.log(`🧊 [Transport] ICE state changed to ${iceState} for ${peerId}`);
+    });
+
+    transport.on('@close', () => {
+      console.log(`❌ [Transport] ${direction} transport closed for ${peerId}`);
+    });
 
     // Peer 추가
     this.roomService.addPeerToRoom(roomId, peerId, client);
@@ -147,7 +165,15 @@ public async createWebRtcTransport(
       sctpParameters: transport.sctpParameters,
     };
 
-    console.log(`✅ [Transport] Created ${direction} transport (ID: ${transport.id.substring(0, 8)}...)`);
+    console.log(`✅ [Transport] Created ${direction} transport (ID: ${transport.id.substring(0, 8)}...)`, {
+      iceCandidatesCount: transport.iceCandidates.length,
+      iceCandidates: transport.iceCandidates.map(c => ({
+        ip: c.ip,
+        port: c.port,
+        protocol: c.protocol,
+        type: c.type,
+      })),
+    });
     
     return options;
   }
