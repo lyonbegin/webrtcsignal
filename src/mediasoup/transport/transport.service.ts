@@ -60,7 +60,7 @@ public async createWebRtcTransport(
     roomId: string,
     peerId: string,
     direction: 'send' | 'recv',
-    client: Socket, // client Socket 인자 유지
+    client: Socket,
   ): Promise<ITransportOptions> {
     const room = this.roomService.getRoom(roomId);
     if (!room) {
@@ -68,20 +68,23 @@ public async createWebRtcTransport(
     }
 
     // ============================================================
-    // ✅ [Railway 통합] 환경 감지 및 Transport 옵션 동적 설정 시작
+    // ✅ [Railway 통합] 환경 감지 및 Transport 옵션 동적 설정
     // ============================================================
     
     // 1. 환경 감지
     const isRailway = !!process.env.RAILWAY_ENVIRONMENT;
 
-    // 2. IP 설정 (Railway는 공인 도메인/IP, 로컬은 127.0.0.1)
+    // 2. IP 설정
     const listenIps = isRailway
       ? [
           {
             ip: '0.0.0.0',
-            // Railway 환경변수에서 도메인을 가져와 https:// 제거 후 사용, 없으면 MEDIASOUP_ANNOUNCED_IP 사용
-            announcedIp: process.env.RAILWAY_PUBLIC_DOMAIN?.replace(/^https?:\/\//, '') 
-               || process.env.MEDIASOUP_ANNOUNCED_IP,
+            // ✅ Railway 공인 도메인 사용 (https:// 제거)
+            announcedIp: (
+              process.env.RAILWAY_PUBLIC_DOMAIN?.replace(/^https?:\/\//, '') 
+              || process.env.MEDIASOUP_ANNOUNCED_IP
+              || 'webrtcsignal-production.up.railway.app'  // 백업 기본값
+            ),
           },
         ]
       : [
@@ -91,49 +94,61 @@ public async createWebRtcTransport(
           },
         ];
 
-    // 3. 옵션 병합 (기존 webRtcTransport_options 대신 동적 설정 사용)
+    // 3. Transport 옵션 설정
     const transportOptions: any = {
       listenIps: listenIps,
-      enableUdp: !isRailway,   // 🚂 Railway: UDP 끄기 (TCP 강제)
-      enableTcp: true,         // 항상 TCP 켜기
-      preferUdp: !isRailway,   // 🚂 Railway: TCP 선호
+      // ✅ Railway: UDP 끄기, TCP만 사용
+      enableUdp: !isRailway,   
+      enableTcp: true,         
+      preferUdp: !isRailway,   
+      // 대역폭 설정
       initialAvailableOutgoingBitrate: 1000000,
-      
-      // 기존 코드의 SCTP 및 AppData 설정 유지
+      minimumAvailableOutgoingBitrate: 600000,
+      maxSctpMessageSize: 262144,
+      // SCTP (DataChannel용)
       enableSctp: true,
       numSctpStreams: { OS: 1024, MIS: 1024 },
+      // AppData
       appData: {
         peerId,
         clientDirection: direction,
       },
     };
 
-    console.log(`🔧 [Transport] Creating ${direction} transport for ${peerId} (Env: ${isRailway ? 'Railway' : 'Local'})`);
+    console.log(`🔧 [Transport] Creating ${direction} transport for ${peerId}:`, {
+      environment: isRailway ? 'Railway' : 'Local',
+      enableUdp: transportOptions.enableUdp,
+      enableTcp: transportOptions.enableTcp,
+      announcedIp: listenIps[0].announcedIp,
+    });
 
     // ============================================================
-    // ✅ 설정 끝 -> Transport 생성
+    // Transport 생성
     // ============================================================
 
-    const transport: WebRtcTransport =
-      await room.router.router.createWebRtcTransport(transportOptions);
+    const transport: WebRtcTransport = await room.router.router.createWebRtcTransport(transportOptions);
 
-    // --- 수정: roomService.addPeerToRoom 호출 시 client 인자 전달 ---
-    // (보내주신 주석과 로직 그대로 유지)
-    this.roomService.addPeerToRoom(roomId, peerId, client); 
-    // --- 수정 끝 ---
-
-    const peer = room.peers.get(peerId)!; 
+    // Peer 추가
+    this.roomService.addPeerToRoom(roomId, peerId, client);
+    
+    const peer = room.peers.get(peerId);
+    if (!peer) {
+      throw new Error(`Peer ${peerId} not found after addPeerToRoom`);
+    }
+    
     peer.transports.set(transport.id, { transport, type: direction });
 
+    // 클라이언트로 전달할 옵션
     const options: ITransportOptions = {
       id: transport.id,
       iceParameters: transport.iceParameters,
       iceCandidates: transport.iceCandidates,
       dtlsParameters: transport.dtlsParameters,
-      sctpParameters: transport.sctpParameters, 
+      sctpParameters: transport.sctpParameters,
     };
+
+    console.log(`✅ [Transport] Created ${direction} transport (ID: ${transport.id.substring(0, 8)}...)`);
     
-    // console.log(`Created WebRtcTransport (id: ${transport.id}). Options for client:`, options);
     return options;
   }
 }

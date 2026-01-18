@@ -49,7 +49,10 @@ export class MediasoupService implements OnModuleInit {
   //   this.workers.push({ worker, routers: new Map() });
   //   return worker;
   // }
-private async createWorker() {
+
+
+
+  private async createWorker() {
     // ✅ Railway 환경 감지
     const isRailway = !!process.env.RAILWAY_ENVIRONMENT;
     
@@ -57,18 +60,18 @@ private async createWorker() {
     const workerSettings: mediasoup.types.WorkerSettings = isRailway
       ? {
           // 🚂 Railway: UDP 포트 범위 설정 불필요 (TCP 위주 사용)
-          logLevel: 'warn',
-          logTags: ['info', 'ice', 'dtls', 'rtp', 'srtp', 'rtcp'],
+          logLevel: 'warn' as mediasoup.types.WorkerLogLevel,
+          logTags: ['info', 'ice', 'dtls', 'rtp', 'srtp', 'rtcp'] as mediasoup.types.WorkerLogTag[],
         }
       : {
           // 🏠 Local: UDP 포트 범위 지정
-          logLevel: 'debug',
-          logTags: ['info', 'ice', 'dtls', 'rtp', 'srtp', 'rtcp'],
+          logLevel: 'debug' as mediasoup.types.WorkerLogLevel,
+          logTags: ['info', 'ice', 'dtls', 'rtp', 'srtp', 'rtcp'] as mediasoup.types.WorkerLogTag[],
           rtcMinPort: 20000,
           rtcMaxPort: 40000,
         };
 
-   console.log(`🔧 [Mediasoup] Worker 설정: ${isRailway ? 'Railway (TCP only)' : 'Local (UDP)'}`);
+    console.log(`🔧 [Mediasoup] Worker 설정: ${isRailway ? 'Railway (TCP only)' : 'Local (UDP)'}`);
 
     const worker = await mediasoup.createWorker(workerSettings);
 
