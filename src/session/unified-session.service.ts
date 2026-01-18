@@ -356,7 +356,7 @@ private async cleanupPreviousSession(
     };
     
     // 3. Recovery Service 동기화
-    this.recoveryService.addParticipantToRoom(roomId, userId);
+    // this.recoveryService.addParticipantToRoom(roomId, userId);
     
     // 4. DB 참여 기록 업데이트
     await this.updateRoomParticipation(userId, roomId, 'joined');

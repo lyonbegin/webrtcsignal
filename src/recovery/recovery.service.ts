@@ -267,6 +267,11 @@ removeUserFromAllRooms(userId: string): void {
     console.log(`🗑️ [Memory] 방 삭제 완료: ${roomId}`);
   }
 
+
+
+
+
+  
   // 🆕 방 참여자 추가
   addParticipantToRoom(roomId: string, userId: string) {
     const user = this.usersMemory.get(userId);
