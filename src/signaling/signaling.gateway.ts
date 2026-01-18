@@ -1271,6 +1271,214 @@ async handleJoinChannel(
     }
   }
 
+
+
+
+  
+@SubscribeMessage('produce-data')
+async handleProduceData(
+  @MessageBody() data: { 
+    roomId: string; 
+    peerId: string; 
+    transportId: string; 
+    label: string; 
+    protocol: string;
+    sctpStreamParameters: any;
+    appData?: any;
+  },
+  @ConnectedSocket() client: Socket,
+) {
+  console.log(`[PRODUCE-DATA] Received from ${client.id}:`, {
+    roomId: data.roomId,
+    peerId: data.peerId,
+    label: data.label,
+  });
+
+  try {
+    const { roomId, peerId, transportId, label, protocol, sctpStreamParameters, appData } = data;
+
+    // 1. 방 가져오기
+    const room = this.roomService.getRoom(roomId);
+    if (!room) {
+      console.error(`[PRODUCE-DATA] Room ${roomId} not found`);
+      return { error: 'Room not found' };
+    }
+
+    // 2. Peer 가져오기
+    const peer = room.peers.get(peerId);
+    if (!peer) {
+      console.error(`[PRODUCE-DATA] Peer ${peerId} not found`);
+      return { error: 'Peer not found' };
+    }
+
+    // 3. Transport 찾기
+    const transportData = peer.transports.get(transportId);
+    if (!transportData) {
+      console.error(`[PRODUCE-DATA] Transport ${transportId} not found`);
+      return { error: 'Transport not found' };
+    }
+
+    console.log(`[PRODUCE-DATA] Creating data producer with label: ${label}`);
+
+    // 4. DataProducer 생성
+    const dataProducer: DataProducer = await transportData.transport.produceData({
+      label,
+      protocol,
+      sctpStreamParameters,
+      appData: { ...appData, peerId },
+    });
+
+    console.log(`✅ [PRODUCE-DATA] DataProducer created: ${dataProducer.id}`);
+
+    // 5. DataProducer 저장
+    if (!peer.dataProducers) {
+      peer.dataProducers = new Map();
+    }
+    peer.dataProducers.set(dataProducer.id, { dataProducer });
+
+    // 6. 세션 추적 (UnifiedSessionService 사용하는 경우)
+    const userSession = this.unifiedSessionService.getUserBySocket(client.id);
+    if (userSession) {
+      this.unifiedSessionService.trackMediaSoupResource(
+        userSession.userId, 
+        roomId, 
+        'dataProducer', 
+        dataProducer.id
+      );
+    }
+
+    // 7. DataProducer 이벤트 처리
+    dataProducer.on('transportclose', () => {
+      console.log(`[DATA-PRODUCER] Transport closed for data producer ${dataProducer.id}`);
+      peer.dataProducers.delete(dataProducer.id);
+    });
+
+    // 8. 다른 피어들에게 알림
+    client.to(roomId).emit('new-data-producer', {
+      dataProducerId: dataProducer.id,
+      peerId: peerId,
+      label: dataProducer.label,
+      roomId: roomId,
+    });
+
+    // 9. 성공 응답
+    return { id: dataProducer.id };
+
+  } catch (error) {
+    console.error(`❌ [PRODUCE-DATA] Error:`, error);
+    return { error: error.message };
+  }
+}
+
+// ========================================
+// 추가로 DataConsumer 핸들러도 필요할 수 있습니다
+// ========================================
+
+@SubscribeMessage('consume-data')
+async handleConsumeData(
+  @MessageBody() data: {
+    roomId: string;
+    peerId: string;
+    dataProducerId: string;
+    transportId: string;
+  },
+  @ConnectedSocket() client: Socket,
+) {
+  console.log(`[CONSUME-DATA] Received from ${client.id}:`, {
+    roomId: data.roomId,
+    dataProducerId: data.dataProducerId,
+  });
+
+  try {
+    const { roomId, peerId, dataProducerId, transportId } = data;
+
+    // 1. 방 가져오기
+    const room = this.roomService.getRoom(roomId);
+    if (!room) {
+      console.error(`[CONSUME-DATA] Room ${roomId} not found`);
+      return { error: 'Room not found' };
+    }
+
+    // 2. Peer 가져오기
+    const peer = room.peers.get(peerId);
+    if (!peer) {
+      console.error(`[CONSUME-DATA] Peer ${peerId} not found`);
+      return { error: 'Peer not found' };
+    }
+
+    // 3. Transport 찾기
+    const transportData = peer.transports.get(transportId);
+    if (!transportData) {
+      console.error(`[CONSUME-DATA] Transport ${transportId} not found`);
+      return { error: 'Transport not found' };
+    }
+
+    // 4. DataProducer 찾기 (다른 피어의 것)
+    let dataProducer: DataProducer = null;
+    for (const [pId, p] of room.peers) {
+      if (p.dataProducers && p.dataProducers.has(dataProducerId)) {
+        dataProducer = p.dataProducers.get(dataProducerId).dataProducer;
+        break;
+      }
+    }
+
+    if (!dataProducer) {
+      console.error(`[CONSUME-DATA] DataProducer ${dataProducerId} not found`);
+      return { error: 'DataProducer not found' };
+    }
+
+    console.log(`[CONSUME-DATA] Creating data consumer for data producer ${dataProducerId}`);
+
+    // 5. DataConsumer 생성
+    const dataConsumer: DataConsumer = await transportData.transport.consumeData({
+      dataProducerId: dataProducer.id,
+      appData: { peerId },
+    });
+
+    console.log(`✅ [CONSUME-DATA] DataConsumer created: ${dataConsumer.id}`);
+
+    // 6. DataConsumer 저장
+    if (!peer.dataConsumers) {
+      peer.dataConsumers = new Map();
+    }
+    peer.dataConsumers.set(dataConsumer.id, { dataConsumer });
+
+    // 7. 세션 추적
+    const userSession = this.unifiedSessionService.getUserBySocket(client.id);
+    if (userSession) {
+      this.unifiedSessionService.trackMediaSoupResource(
+        userSession.userId,
+        roomId,
+        'dataConsumer',
+        dataConsumer.id
+      );
+    }
+
+    // 8. DataConsumer 이벤트 처리
+    dataConsumer.on('transportclose', () => {
+      console.log(`[DATA-CONSUMER] Transport closed for data consumer ${dataConsumer.id}`);
+      peer.dataConsumers.delete(dataConsumer.id);
+    });
+
+    // 9. 성공 응답
+    return {
+      id: dataConsumer.id,
+      dataProducerId: dataProducer.id,
+      sctpStreamParameters: dataConsumer.sctpStreamParameters,
+      label: dataConsumer.label,
+      protocol: dataConsumer.protocol,
+    };
+
+  } catch (error) {
+    console.error(`❌ [CONSUME-DATA] Error:`, error);
+    return { error: error.message };
+  }
+}
+
+
+
+
+
   @SubscribeMessage('produce')
   async handleProduce(
     @MessageBody() data: { roomId: string; peerId: string; kind: 'audio' | 'video'; transportId: string; rtpParameters: any ,appData: any; },
