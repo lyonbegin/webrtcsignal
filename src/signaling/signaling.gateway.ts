@@ -318,6 +318,7 @@ async handleDisconnect(client: Socket) {
 
 
           
+          
     // 🆕 추가: 모든 방에서 유저 제거
   let room = this.roomService.getRoomByPeerId(client.id);
       try {
