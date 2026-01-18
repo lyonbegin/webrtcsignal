@@ -268,8 +268,15 @@ removeUserFromAllRooms(userId: string): void {
   }
 
 
-
-
+addOrUpdateUser(userId: string, userInfo: { nickname: string; profileColor: string }) {
+  this.usersMemory.set(userId, {
+    userId,
+    nickname: userInfo.nickname,
+    profileColor: userInfo.profileColor,
+    createdAt: new Date(),  // ✅ 필수 필드
+  });
+  console.log(`💾 [Memory] User added/updated: ${userInfo.nickname} (${userId})`);
+}
 
   
   // 🆕 방 참여자 추가

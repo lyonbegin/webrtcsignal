@@ -207,7 +207,17 @@ async handleRegisterUser(
   
   console.log(`[REGISTER] User ${userId} registering with socket ${client.id}`);
 
+
+
+
   try {
+
+     if (userInfo && userInfo.nickname) {
+      this.recoveryService.addOrUpdateUser(userId, {
+        nickname: userInfo.nickname,
+        profileColor: userInfo.profileColor || '#000000',
+      });
+    }
     // 통합 세션 등록 (자동으로 이전 세션 정리 포함)
     const { isReconnection, cleanedResources } = await this.unifiedSessionService.registerOrUpdateSession(
       userId,
