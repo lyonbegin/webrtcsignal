@@ -1524,7 +1524,57 @@ async handleProduce(
     return { error: error.message };  // ✅ 수정 4
   }
 }
+@SubscribeMessage('consumer-resume')
+async handleConsumerResume(
+  @MessageBody() data: { serverConsumerId: string; roomId: string },
+  @ConnectedSocket() client: Socket,
+) {
+  console.log(`📢 [RESUME] Consumer resume request: ${data.serverConsumerId}, room: ${data.roomId}`);
 
+  try {
+    const room = this.roomService.getRoom(data.roomId);
+    if (!room) {
+      console.error(`[RESUME] Room not found: ${data.roomId}`);
+      return { error: 'Room not found' };
+    }
+
+    // 모든 peer의 consumer에서 찾기
+    let targetConsumer = null;
+    let foundPeerId = null;
+    
+    for (const [peerId, peer] of room.peers.entries()) {
+      for (const [consumerId, consumerData] of peer.consumers.entries()) {
+        if (consumerId === data.serverConsumerId) {
+          targetConsumer = consumerData.consumer;
+          foundPeerId = peerId;
+          break;
+        }
+      }
+      if (targetConsumer) break;
+    }
+
+    if (!targetConsumer) {
+      console.error(`[RESUME] Consumer not found: ${data.serverConsumerId}`);
+      return { error: 'Consumer not found' };
+    }
+
+    console.log(`[RESUME] Found consumer in peer: ${foundPeerId}, paused: ${targetConsumer.paused}`);
+
+    // ⭐️ Resume 실행
+    if (targetConsumer.paused) {
+      await targetConsumer.resume();
+      console.log(`✅ [RESUME] Consumer ${data.serverConsumerId} resumed successfully`);
+    } else {
+      console.log(`⚠️ [RESUME] Consumer ${data.serverConsumerId} was already active`);
+    }
+
+    return { success: true };
+    
+  } catch (error) {
+    console.error(`❌ [RESUME] Error:`, error.message);
+    return { error: error.message };
+  }
+}
   @SubscribeMessage('consume')
   async handleConsume(@MessageBody() data, @ConnectedSocket() client: Socket) {
     const { roomId, peerId, producerId, rtpCapabilities, transportId } = data;
