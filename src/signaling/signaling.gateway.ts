@@ -1532,24 +1532,18 @@ async handleConsumerResume(
   @MessageBody() data: { serverConsumerId: string; roomId: string },
   @ConnectedSocket() client: Socket,
 ) {
-  console.log(`📢 [RESUME] Consumer resume request: ${data.serverConsumerId}, room: ${data.roomId}`);
+  console.log(`📢 [RESUME] Request for consumer: ${data.serverConsumerId}`);
 
   try {
     const room = this.roomService.getRoom(data.roomId);
-    if (!room) {
-      console.error(`[RESUME] Room not found: ${data.roomId}`);
-      return { error: 'Room not found' };
-    }
+    if (!room) return { error: 'Room not found' };
 
-    // 모든 peer의 consumer에서 찾기
+    // 1. Consumer 찾기 (기존 로직 유지)
     let targetConsumer = null;
-    let foundPeerId = null;
-    
-    for (const [peerId, peer] of room.peers.entries()) {
-      for (const [consumerId, consumerData] of peer.consumers.entries()) {
-        if (consumerId === data.serverConsumerId) {
+    for (const peer of room.peers.values()) {
+      for (const [id, consumerData] of peer.consumers.entries()) {
+        if (id === data.serverConsumerId) {
           targetConsumer = consumerData.consumer;
-          foundPeerId = peerId;
           break;
         }
       }
@@ -1557,18 +1551,28 @@ async handleConsumerResume(
     }
 
     if (!targetConsumer) {
-      console.error(`[RESUME] Consumer not found: ${data.serverConsumerId}`);
+      console.error(`❌ [RESUME] Consumer not found: ${data.serverConsumerId}`);
       return { error: 'Consumer not found' };
     }
 
-    console.log(`[RESUME] Found consumer in peer: ${foundPeerId}, paused: ${targetConsumer.paused}`);
+    // ============================================================
+    // 🔥 [수정] 조건문 제거! 무조건 실행합니다.
+    // ============================================================
+    
+    // 1. 상태 상관없이 무조건 Resume 호출
+    await targetConsumer.resume();
 
-    // ⭐️ Resume 실행
-    if (targetConsumer.paused) {
-      await targetConsumer.resume();
-      console.log(`✅ [RESUME] Consumer ${data.serverConsumerId} resumed successfully`);
+    // 2. ⭐️ [핵심] 비디오라면 무조건 키프레임(KeyFrame)을 다시 요청
+    // "이미 재생 중"이어도 이 요청을 보내면, 브라우저에게 온전한 화면을 다시 쏴줍니다.
+    if (targetConsumer.kind === 'video') {
+        try {
+            await targetConsumer.requestKeyFrame();
+            console.log(`✅ [RESUME] Force Resumed & KeyFrame Requested for ${data.serverConsumerId}`);
+        } catch (e) {
+            console.warn(`⚠️ [RESUME] KeyFrame request failed: ${e.message}`);
+        }
     } else {
-      console.log(`⚠️ [RESUME] Consumer ${data.serverConsumerId} was already active`);
+        console.log(`✅ [RESUME] Audio Resumed for ${data.serverConsumerId}`);
     }
 
     return { success: true };
