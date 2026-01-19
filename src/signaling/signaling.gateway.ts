@@ -1524,6 +1524,9 @@ async handleProduce(
     return { error: error.message };  // ✅ 수정 4
   }
 }
+
+
+
 @SubscribeMessage('consumer-resume')
 async handleConsumerResume(
   @MessageBody() data: { serverConsumerId: string; roomId: string },
@@ -1575,6 +1578,9 @@ async handleConsumerResume(
     return { error: error.message };
   }
 }
+
+
+
   @SubscribeMessage('consume')
   async handleConsume(@MessageBody() data, @ConnectedSocket() client: Socket) {
     const { roomId, peerId, producerId, rtpCapabilities, transportId } = data;
