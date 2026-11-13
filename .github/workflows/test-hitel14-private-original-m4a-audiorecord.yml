@@ -1,4 +1,4 @@
-name: PRIVATE HITEL14 actual Samsung M4A 87s -> Android MediaPlayer AudioRecord Sherpa
+name: PRIVATE HITEL14 original Samsung M4A 87s re-test with corrected AVD 2G disk
 on:
   push:
     branches: ["test/hitel14-real-samsung-m4a-private-capture-20261113"]
@@ -45,7 +45,7 @@ jobs:
           # PRIVATE user's exact uploaded Samsung M4A, temporary signed transfer only;
           # preserve original AAC bits, without re-encoding or altering the audio.
           curl -fL --retry 4 --retry-delay 2 --connect-timeout 25 --max-time 120 \
-            'https://sdmntprkoreacentral.oaiusercontent.com/files/00000000-c450-8206-89ac-e395486ff855/raw?se=2026-11-13T14%3A57%3A08Z&sp=r&sv=2026-06-06&sr=b&scid=5847703a-79e1-5f4f-911c-3a9195087fa1&skoid=1e4bb9ed-6bb5-424a-a3aa-79f21566e722&sktid=a48cca56-e6da-484e-a814-9c849652bcb3&skt=2026-11-13T08%3A14%3A56Z&ske=2026-11-14T08%3A14%3A56Z&sks=b&skv=2026-06-06&sig=S7a%2Bp6WVrx/WNPfeAskCg6/ioIx%2BDmtLtpC8b7bPEwQ%3D' -o /tmp/public-korean-media.m4a
+            'https://sdmntprkoreacentral.oaiusercontent.com/files/00000000-6db8-8206-a0e8-4b584d647d9a/raw?se=2026-11-13T15%3A45%3A24Z&sp=r&sv=2026-06-06&sr=b&scid=e82afaef-04ce-5071-a2ce-ca7a77d77b6a&skoid=1e4bb9ed-6bb5-424a-a3aa-79f21566e722&sktid=a48cca56-e6da-484e-a814-9c849652bcb3&skt=2026-11-12T23%3A37%3A45Z&ske=2026-11-13T23%3A37%3A45Z&sks=b&skv=2026-06-06&sig=zdjUbijB2KogwkLhYVagDTEMr1q0b5TdQ4ynXSPOwIc%3D' -o /tmp/public-korean-media.m4a
           echo "PRIVATE_ORIGINAL_M4A_BYTES $(stat -c%s /tmp/public-korean-media.m4a)"
           test "$(stat -c%s /tmp/public-korean-media.m4a)" = "1415360"
           test "$(sha256sum /tmp/public-korean-media.m4a | awk '{print $1}')" = \
@@ -168,6 +168,18 @@ jobs:
           "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose "$APK"
           "$ANDROID_HOME/build-tools/35.0.0/aapt" dump badging "$APK" | grep -F "versionCode='41'"
           unzip -l "$APK" | grep 'lib/x86_64/libaac-mdat-follow.so'
+      - name: Reclaim disk after APK build before creating AVD
+        run: |
+          set -euo pipefail
+          echo 'ANDROID_EMULATOR_DISK_BEFORE'
+          df -h /
+          # These are unused after the native binary and APK have been signed.
+          sudo rm -rf /usr/share/dotnet /usr/local/share/powershell
+          sudo rm -rf "$ANDROID_HOME/ndk/27.2.12479018"
+          rm -rf /tmp/ffmpeg-headers /tmp/ffmpeg-download /tmp/ffmpeg-headers.tar.gz
+          rm -rf "$HOME/.gradle/caches" "$HOME/.gradle/daemon"
+          echo 'ANDROID_EMULATOR_DISK_AFTER'
+          df -h /
       - name: Enable Linux KVM hardware acceleration for Android emulator
         run: |
           set -euo pipefail
@@ -188,6 +200,7 @@ jobs:
           cores: 2
           ram-size: 3072M
           heap-size: 512M
+          disk-size: 2G
           disable-animations: true
           emulator-boot-timeout: 900
           script: python3 flow-lab/ci/test_m4a_playback_capture_android15_emulator.py
