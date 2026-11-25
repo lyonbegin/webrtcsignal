@@ -25,7 +25,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           repository: lyonbegin/hitel-room
-          ref: 4c3bfbfeb2f34ce5f9d0f604edf4445705664f1c
+          ref: a8344e916f6bb4302f99a2c37645c53164d7a199
           persist-credentials: false
       - name: Restore existing dedicated private test signing key
         shell: bash
@@ -252,7 +252,7 @@ jobs:
             dex=[n for n in f.namelist() if n.startswith("classes") and n.endswith(".dex")]
             print("DEX_COUNT",len(dex))
             assert dex
-            for needle in [b"zocbo_free_exam_trace.txt",b"JS_BRIDGE_goPreviousExam",b"COOKIE_SNAPSHOT",b"VIEWER_FILE_PATH",b"PDF_DOWNLOAD",b"REQUEST_URL_REDACTED",b"JSON_REDACTED",b"VIEWER_INTENT_EXTRA_KEYS",b"TRACE_EXPORT",b"PDF_RAW_CAPTURED",b"VIEWER_MODEL_REQUEST",b"VIEWER_MODEL_SIX_FIELDS_JSON_ORIGINAL",b"NATIVE_PDF_ENTRY_CLICK",b"offline_papers",b"PrivatePapers;",b"ViewerPaperHooks;",b"READING_TITLE_BRIDGE_REGISTERED",b"READING_TITLE_LISTENER_INJECTED",b"READING_TITLE_SELECTED",b"PaperFreshness;",b"DEVTOOLS_WEBVIEW_DEBUG_ENABLED",b"setWebContentsDebuggingEnabled",b"VIEWER_DISPLAY_TOGGLE",b"show_viewer",b"hitel_viewer_display",b"viewerEnabled"]:
+            for needle in [b"zocbo_free_exam_trace.txt",b"JS_BRIDGE_goPreviousExam",b"COOKIE_SNAPSHOT",b"VIEWER_FILE_PATH",b"PDF_DOWNLOAD",b"REQUEST_URL_REDACTED",b"JSON_REDACTED",b"VIEWER_INTENT_EXTRA_KEYS",b"TRACE_EXPORT",b"PDF_RAW_CAPTURED",b"VIEWER_MODEL_REQUEST",b"VIEWER_MODEL_SIX_FIELDS_JSON_ORIGINAL",b"NATIVE_PDF_ENTRY_CLICK",b"offline_papers",b"PrivatePapers;",b"ViewerPaperHooks;",b"READING_TITLE_BRIDGE_REGISTERED",b"READING_TITLE_LISTENER_INJECTED",b"READING_TITLE_SELECTED",b"PaperFreshness;",b"PRIVATE_PAPER_SAVE_DECISION",b"DEVTOOLS_WEBVIEW_DEBUG_ENABLED",b"setWebContentsDebuggingEnabled",b"VIEWER_DISPLAY_TOGGLE",b"show_viewer",b"hitel_viewer_display",b"viewerEnabled"]:
               ok=any(needle in f.read(d) for d in dex)
               print("DIAG_MARKER",needle.decode(),ok)
               if not ok:raise AssertionError("Instrumentation not embedded: "+needle.decode())
@@ -282,7 +282,7 @@ jobs:
           APK=work/Zocbo_R7_TitleSelected.apk
           gh release create "$TAG" -R "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --latest=false \
             --title "R7 · 앱 전용 오프라인 시험지" \
-            --notes "Source 4c3bfbfeb2f34ce5f9d0f604edf4445705664f1c. Online ON opens the original viewer. OFF saves eligible PDF responses in app-private storage. Offline launch opens the local reader. Includes the existing fixed testing signature." \
+            --notes "Source a8344e916f6bb4302f99a2c37645c53164d7a199. Online ON opens the original viewer. OFF saves eligible PDF responses in app-private storage. Offline launch opens the local reader. Includes the existing fixed testing signature." \
             "$APK" work/pdf-api-patch-report.json work/SHA256SUMS.txt work/signing-proof.txt
           mkdir -p work/release-recheck
           gh release download "$TAG" -R "$GITHUB_REPOSITORY" -D work/release-recheck -p '*.apk'
