@@ -38,14 +38,20 @@ jobs:
           from pathlib import Path
           import re
           root=Path('work/jadx/sources')
-          for name in ['Y0','R0']:
-              matches=[f for f in root.rglob(name+'.java') if (name=='ViewerActivity' or ('class '+name in f.read_text() and any(t in f.read_text() for t in ['PdfiumCore','PDFDownloadFailException','PDF temp','PDFView'])))]
-              for p in matches:
-                  lines=p.read_text().splitlines()
-                  print('CLASS',p.relative_to(root))
-                  pat=r'onDestroy\(|onCleared\(|\.delete\(|deleteRecursively|PDF temp|clearTemp|cleanup|closeDocument|\.newDocument\(|loadPageType|\.fromFile\('
-                  for i,line in enumerate(lines):
-                      if ('f29506C' in line or '.delete(' in line or ('R0' == name and 'return Unit.' in line)) and not line.startswith('import') and len(line)<400:
-                          print(str(i+1),line.strip())
-                          print('\n'.join(lines[max(0,i-8):i+14]))
+          app=root/'com/eduzone/eduzoneviewer'
+          for p in sorted(app.rglob('*.java')):
+              if re.search(r'(Shelf|Bookcase|Library|History|Recent|Offline|LocalFile|PdfDocument|BookMark|Lately|LocalPdf)',p.stem,re.I):
+                  print('LOCAL CANDIDATE',p.relative_to(root))
+          for p in root.rglob('*.java'):
+              if 'com/eduzone/eduzoneviewer' not in str(p) and not re.search(r'/p[0-9]+[a-z]+3/',str(p)):
+                  continue
+              code=p.read_text()
+              keys=['내 책장','내 서재','최근 열람','최근 본 시험지','오프라인 열람','오프라인 모드','오프라인에서도','isOfflineMode','offlineLicense','offlineExpiry','openCachedExam','ACTION_OPEN_DOCUMENT','android.intent.action.OPEN_DOCUMENT','EXTRA_LOCAL','EXTRA_FILE_URI']
+              for k in keys:
+                  if k in code:
+                      print('FEATURE',p.relative_to(root),k)
+          view=next(app.rglob('ViewerActivity.java')).read_text().splitlines()
+          for i,l in enumerate(view):
+              if re.search(r'getData\(|getScheme\(|get.*Extra\(|offline|onNewIntent\(',l,re.I) and len(l)<450:
+                  print('VIEWER INPUT',i+1,l.strip())
           PY
