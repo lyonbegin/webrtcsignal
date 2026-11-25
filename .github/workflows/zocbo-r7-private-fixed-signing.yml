@@ -223,7 +223,7 @@ jobs:
           "$SDK_BUILD/zipalign" -f -p 4 work/zocbo-networkfix-merged-unsigned.apk work/zocbo-networkfix-merged-aligned.apk
           "$SDK_BUILD/apksigner" sign --ks work/diagnostic.jks --ks-pass pass:android --key-pass pass:android --ks-key-alias diagnostic --out work/Zocbo_4.3.11_Diagnostic_SingleAPK_NetworkFix_20261123.apk work/zocbo-networkfix-merged-aligned.apk
           "$SDK_BUILD/apksigner" verify --verbose --print-certs work/Zocbo_4.3.11_Diagnostic_SingleAPK_NetworkFix_20261123.apk | tee work/signing-proof.txt
-          ACTUAL="$(sed -n 's/^Signer #1 certificate SHA-256 digest: //p' work/signing-proof.txt)"
+          ACTUAL="$(sed -nE 's/^(Signer #[0-9]+|V[0-9.]+ Signer):? certificate SHA-256 digest: ([0-9a-fA-F]{64})$/\2/p' work/signing-proof.txt | sort -u)"
           test "$ACTUAL" = "$(cat work/certificate.sha256)"
           python3 - <<'PY'
           import zipfile,subprocess,pathlib
@@ -260,27 +260,6 @@ jobs:
               print("DIAG_MARKER",needle.decode(),ok)
               if not ok:raise AssertionError("Instrumentation not embedded: "+needle.decode())
           PY
-      - name: Upload APK and real patch logs
-        if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          name: zocbo-original-diagnostic-${{ github.run_number }}
-          retention-days: 14
-          if-no-files-found: warn
-          path: |
-            work/Zocbo_4.3.11_Original_Diagnostic_20261123.apk
-            work/Zocbo_4.3.11_Original_Diagnostic_20261123.xapk
-            work/Zocbo_4.3.11_Diagnostic_SingleAPK_NetworkFix_20261123.apk
-            work/network-preflight-fix.json
-            work/network-patch-log.txt
-            work/universal-merge-log.txt
-            work/diag-patch-report.json
-            work/pdf-api-patch-report.json
-            work/pdf-api-patch-log.txt
-            work/patch-log.txt
-            work/SHA256SUMS.txt
-            work/source/source_verification.json
-
       - name: Copy standalone APK to PDF-specific release filename and verify present
         shell: bash
         run: |
@@ -312,18 +291,6 @@ jobs:
           test "$(sha256sum "$APK" | cut -d ' ' -f1)" = "$(sha256sum "work/release-recheck/$(basename "$APK")" | cut -d ' ' -f1)"
           echo EXTERNAL_HTTPS_APK_DOWNLOAD_BYTES_VERIFIED
           gh release view "$TAG" -R "$GITHUB_REPOSITORY" --json url,assets --jq '{url:.url,assets:[.assets[]|{name:.name,size:.size,url:.url}]}'
-      - name: Upload final new APK and PDF hook proof (includes artifacts even if publish fails)
-        if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          name: zocbo-native-pdf-api-trace-apk
-          retention-days: 14
-          path: |
-            work/Zocbo_4.3.11_R7_Persistent_WebView_Save_FixedSignature.apk
-            work/pdf-api-patch-report.json
-            work/pdf-api-patch-log.txt
-            work/SHA256SUMS.txt
-
       - name: Remove private test signing material from runner
         if: always()
         shell: bash
