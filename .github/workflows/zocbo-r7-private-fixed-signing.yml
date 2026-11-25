@@ -25,7 +25,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           repository: lyonbegin/hitel-room
-          ref: 0e336cbaca51b8b8bdeb82fa8d5ca3f32a1b5a1e
+          ref: 4cb30cd6e715f861c07aef1e4ba3c2724bb9b1dd
           persist-credentials: false
       - name: Verify cache retention and reopen freshness separately
         run: |
@@ -270,7 +270,7 @@ jobs:
             dex=[n for n in f.namelist() if n.startswith("classes") and n.endswith(".dex")]
             print("DEX_COUNT",len(dex))
             assert dex
-            for needle in [b"zocbo_free_exam_trace.txt",b"JS_BRIDGE_goPreviousExam",b"COOKIE_SNAPSHOT",b"VIEWER_FILE_PATH",b"PDF_DOWNLOAD",b"REQUEST_URL_REDACTED",b"JSON_REDACTED",b"VIEWER_INTENT_EXTRA_KEYS",b"TRACE_EXPORT",b"PDF_RAW_CAPTURED",b"VIEWER_MODEL_REQUEST",b"VIEWER_MODEL_SIX_FIELDS_JSON_ORIGINAL",b"NATIVE_PDF_ENTRY_CLICK",b"offline_papers",b"PrivatePapers;",b"ViewerPaperHooks;",b"READING_TITLE_BRIDGE_REGISTERED",b"READING_TITLE_LISTENER_INJECTED",b"READING_TITLE_SELECTED",b"PaperFreshness;",b"DEVTOOLS_WEBVIEW_DEBUG_ENABLED",b"setWebContentsDebuggingEnabled",b"VIEWER_DISPLAY_TOGGLE",b"show_viewer",b"hitel_viewer_display",b"viewerEnabled",b"REVALIDATE_SAVED_PAPER",b"VALIDATED_FILE",b"PRIVATE_PAPER_FILE_WRITTEN"]:
+            for needle in [b"zocbo_free_exam_trace.txt",b"JS_BRIDGE_goPreviousExam",b"COOKIE_SNAPSHOT",b"VIEWER_FILE_PATH",b"PDF_DOWNLOAD",b"REQUEST_URL_REDACTED",b"JSON_REDACTED",b"VIEWER_INTENT_EXTRA_KEYS",b"TRACE_EXPORT",b"PDF_RAW_CAPTURED",b"VIEWER_MODEL_REQUEST",b"VIEWER_MODEL_SIX_FIELDS_JSON_ORIGINAL",b"NATIVE_PDF_ENTRY_CLICK",b"offline_papers",b"PrivatePapers;",b"ViewerPaperHooks;",b"READING_TITLE_BRIDGE_REGISTERED",b"READING_TITLE_LISTENER_INJECTED",b"READING_TITLE_SELECTED",b"PaperFreshness;",b"DEVTOOLS_WEBVIEW_DEBUG_ENABLED",b"setWebContentsDebuggingEnabled",b"VIEWER_DISPLAY_TOGGLE",b"show_viewer",b"hitel_viewer_display",b"viewerEnabled",b"REVALIDATE_SAVED_PAPER",b"VALIDATED_FILE",b"PRIVATE_PAPER_FILE_WRITTEN",b"android.intent.action.OPEN_DOCUMENT"]:
               ok=any(needle in f.read(d) for d in dex)
               print("DIAG_MARKER",needle.decode(),ok)
               if not ok:raise AssertionError("Instrumentation not embedded: "+needle.decode())
@@ -279,10 +279,10 @@ jobs:
         shell: bash
         run: |
           set -euxo pipefail
-          cp work/Zocbo_4.3.11_Diagnostic_SingleAPK_NetworkFix_20261123.apk work/Zocbo_R7_SaveFirst.apk
-          test -s work/Zocbo_R7_SaveFirst.apk
-          stat -c "APK_SIZE_BYTES=%s" work/Zocbo_R7_SaveFirst.apk
-          sha256sum work/Zocbo_R7_SaveFirst.apk | tee -a work/SHA256SUMS.txt
+          cp work/Zocbo_4.3.11_Diagnostic_SingleAPK_NetworkFix_20261123.apk work/Zocbo_R7_FileReader.apk
+          test -s work/Zocbo_R7_FileReader.apk
+          stat -c "APK_SIZE_BYTES=%s" work/Zocbo_R7_FileReader.apk
+          sha256sum work/Zocbo_R7_FileReader.apk | tee -a work/SHA256SUMS.txt
           python3 - <<'PY'
           import json
           j=json.load(open("work/pdf-api-patch-report.json"))
@@ -297,10 +297,10 @@ jobs:
         run: |
           set -euxo pipefail
           TAG="zocbo-r7-fixed-signature-${GITHUB_RUN_NUMBER}-${GITHUB_RUN_ATTEMPT}"
-          APK=work/Zocbo_R7_SaveFirst.apk
+          APK=work/Zocbo_R7_FileReader.apk
           gh release create "$TAG" -R "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --latest=false \
             --title "R7 · 앱 전용 오프라인 시험지" \
-            --notes "Source 0e336cbaca51b8b8bdeb82fa8d5ca3f32a1b5a1e. ON preserves the original viewer. OFF retains eligible PDFs; saved entries remain visible and revalidation is checked when reopening. PDF freshness is checked on reopen; missing or no-cache/no-store freshness requires server validation. Includes the existing fixed testing signature." \
+            --notes "Source 4cb30cd6e715f861c07aef1e4ba3c2724bb9b1dd. ON preserves the original viewer. OFF retains eligible PDFs; saved entries remain visible and revalidation is checked when reopening. PDF freshness is checked on reopen; missing or no-cache/no-store freshness requires server validation. Includes the existing fixed testing signature." \
             "$APK" work/pdf-api-patch-report.json work/SHA256SUMS.txt work/signing-proof.txt
           mkdir -p work/release-recheck
           gh release download "$TAG" -R "$GITHUB_REPOSITORY" -D work/release-recheck -p '*.apk'
