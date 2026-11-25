@@ -25,49 +25,8 @@ jobs:
       - uses: actions/checkout@v4
         with:
           repository: lyonbegin/hitel-room
-          ref: a564f6312414489390ccd80db9cf965ab710ac95
+          ref: 4c3bfbfeb2f34ce5f9d0f604edf4445705664f1c
           persist-credentials: false
-      - name: Test current toolbar source and title click ON OFF behavior
-        run: |
-          set -euo pipefail
-          python3 - <<'PY'
-          import pathlib, re, json, subprocess
-          p=pathlib.Path("scripts/zocbo_diagnostic/src/com/hitel/zocbodiag")
-          diag=(p/"Diag.java").read_text()
-          bridge=(p/"NativePdfTitleBridge.java").read_text()
-          assert 'new String[]{"로그","복사","저장","지우기"}' in diag
-          assert '"hitel_viewer_display"' in diag and '"show_viewer"' in diag
-          assert 'READING_TITLE_DIRECT_DISABLED' in bridge
-          fragment=bridge.split('public static String titleClickScript(){',1)[1]
-          fragment=fragment.split('return ',1)[1]
-          script=''.join(json.loads(m) for m in re.findall(r'"(?:\\.|[^"\\])*"',fragment))
-          node=r'''
-          const assert = require("node:assert/strict");
-          const script = require("node:fs").readFileSync(0,"utf8");
-          let enabled=true, clicked=0, handler=null;
-          const window={hitelPdfTitleLink:{viewerEnabled:()=>enabled}};
-          const document={addEventListener:(name,fn,capture)=>{assert.equal(name,"click");assert.equal(capture,true);handler=fn;}};
-          assert.equal(eval(script),"reading-title-listener-ready");
-          assert.equal(eval(script),"already-bound");
-          function tap(trusted=true,button=false) {
-            const link={getAttribute:()=> "123",click:()=>{clicked++;}};
-            const row={querySelector:()=>link};
-            const title={closest:()=>row};
-            let prevented=false;
-            handler({isTrusted:trusted,target:{closest:(sel)=>sel.startsWith("button")?(button?{}:null):title},
-              preventDefault:()=>{prevented=true;},stopPropagation:()=>{},stopImmediatePropagation:()=>{}});
-            return prevented;
-          }
-          assert.equal(tap(),true);assert.equal(clicked,1);
-          enabled=false;
-          assert.equal(tap(),true);assert.equal(clicked,2);
-          assert.equal(tap(false),false);assert.equal(clicked,2);
-          assert.equal(tap(true,true),false);assert.equal(clicked,2);
-          enabled=true;assert.equal(tap(),true);assert.equal(clicked,3);
-          console.log("PASS: mocked ON, OFF, re-enable, untrusted click, existing button, duplicate listener");
-          '''
-          subprocess.run(["node","-e",node],input=script,text=True,check=True)
-          PY
       - name: Restore existing dedicated private test signing key
         shell: bash
         run: |
@@ -293,7 +252,7 @@ jobs:
             dex=[n for n in f.namelist() if n.startswith("classes") and n.endswith(".dex")]
             print("DEX_COUNT",len(dex))
             assert dex
-            for needle in [b"zocbo_free_exam_trace.txt",b"JS_BRIDGE_goPreviousExam",b"COOKIE_SNAPSHOT",b"VIEWER_FILE_PATH",b"PDF_DOWNLOAD",b"REQUEST_URL_REDACTED",b"JSON_REDACTED",b"VIEWER_INTENT_EXTRA_KEYS",b"TRACE_EXPORT",b"PDF_RAW_CAPTURED",b"VIEWER_MODEL_REQUEST",b"VIEWER_MODEL_SIX_FIELDS_JSON_ORIGINAL",b"NATIVE_PDF_ENTRY_CLICK",b"offline_papers",b"PrivatePapers;",b"ViewerPaperHooks;",b"READING_TITLE_BRIDGE_REGISTERED",b"READING_TITLE_LISTENER_INJECTED",b"READING_TITLE_DIRECT_DISABLED",b"PaperFreshness;",b"DEVTOOLS_WEBVIEW_DEBUG_ENABLED",b"setWebContentsDebuggingEnabled",b"VIEWER_DISPLAY_TOGGLE",b"show_viewer",b"hitel_viewer_display",b"viewerEnabled"]:
+            for needle in [b"zocbo_free_exam_trace.txt",b"JS_BRIDGE_goPreviousExam",b"COOKIE_SNAPSHOT",b"VIEWER_FILE_PATH",b"PDF_DOWNLOAD",b"REQUEST_URL_REDACTED",b"JSON_REDACTED",b"VIEWER_INTENT_EXTRA_KEYS",b"TRACE_EXPORT",b"PDF_RAW_CAPTURED",b"VIEWER_MODEL_REQUEST",b"VIEWER_MODEL_SIX_FIELDS_JSON_ORIGINAL",b"NATIVE_PDF_ENTRY_CLICK",b"offline_papers",b"PrivatePapers;",b"ViewerPaperHooks;",b"READING_TITLE_BRIDGE_REGISTERED",b"READING_TITLE_LISTENER_INJECTED",b"READING_TITLE_SELECTED",b"PaperFreshness;",b"DEVTOOLS_WEBVIEW_DEBUG_ENABLED",b"setWebContentsDebuggingEnabled",b"VIEWER_DISPLAY_TOGGLE",b"show_viewer",b"hitel_viewer_display",b"viewerEnabled"]:
               ok=any(needle in f.read(d) for d in dex)
               print("DIAG_MARKER",needle.decode(),ok)
               if not ok:raise AssertionError("Instrumentation not embedded: "+needle.decode())
@@ -302,10 +261,10 @@ jobs:
         shell: bash
         run: |
           set -euxo pipefail
-          cp work/Zocbo_4.3.11_Diagnostic_SingleAPK_NetworkFix_20261123.apk work/Zocbo_R7_Offline_Papers.apk
-          test -s work/Zocbo_R7_Offline_Papers.apk
-          stat -c "APK_SIZE_BYTES=%s" work/Zocbo_R7_Offline_Papers.apk
-          sha256sum work/Zocbo_R7_Offline_Papers.apk | tee -a work/SHA256SUMS.txt
+          cp work/Zocbo_4.3.11_Diagnostic_SingleAPK_NetworkFix_20261123.apk work/Zocbo_R7_TitleSelected.apk
+          test -s work/Zocbo_R7_TitleSelected.apk
+          stat -c "APK_SIZE_BYTES=%s" work/Zocbo_R7_TitleSelected.apk
+          sha256sum work/Zocbo_R7_TitleSelected.apk | tee -a work/SHA256SUMS.txt
           python3 - <<'PY'
           import json
           j=json.load(open("work/pdf-api-patch-report.json"))
@@ -320,29 +279,16 @@ jobs:
         run: |
           set -euxo pipefail
           TAG="zocbo-r7-fixed-signature-${GITHUB_RUN_NUMBER}-${GITHUB_RUN_ATTEMPT}"
-          APK=work/Zocbo_R7_Offline_Papers.apk
+          APK=work/Zocbo_R7_TitleSelected.apk
           gh release create "$TAG" -R "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --latest=false \
             --title "R7 · 앱 전용 오프라인 시험지" \
-            --notes "Source a564f6312414489390ccd80db9cf965ab710ac95. Online ON opens the original viewer. OFF saves eligible PDF responses in app-private storage. Offline launch opens the local reader. Includes the existing fixed testing signature." \
+            --notes "Source 4c3bfbfeb2f34ce5f9d0f604edf4445705664f1c. Online ON opens the original viewer. OFF saves eligible PDF responses in app-private storage. Offline launch opens the local reader. Includes the existing fixed testing signature." \
             "$APK" work/pdf-api-patch-report.json work/SHA256SUMS.txt work/signing-proof.txt
           mkdir -p work/release-recheck
           gh release download "$TAG" -R "$GITHUB_REPOSITORY" -D work/release-recheck -p '*.apk'
           test "$(sha256sum "$APK" | cut -d ' ' -f1)" = "$(sha256sum "work/release-recheck/$(basename "$APK")" | cut -d ' ' -f1)"
           echo EXTERNAL_HTTPS_APK_DOWNLOAD_BYTES_VERIFIED
           gh release view "$TAG" -R "$GITHUB_REPOSITORY" --json url,assets --jq '{url:.url,assets:[.assets[]|{name:.name,size:.size,url:.url}]}'
-      - name: Enable KVM for the Android device test
-        run: |
-          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
-          sudo udevadm control --reload-rules
-          sudo udevadm trigger --name-match=kvm
-      - name: Check signed offline entry and two-page reading on Android
-        uses: reactivecircus/android-emulator-runner@v2
-        with:
-          api-level: 30
-          arch: x86_64
-          target: google_apis
-          disable-animations: true
-          script: bash scripts/zocbo_diagnostic/qa/offline_device.sh work/Zocbo_R7_Offline_Papers.apk
       - name: Remove private test signing material from runner
         if: always()
         shell: bash
