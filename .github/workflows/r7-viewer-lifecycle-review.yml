@@ -1,0 +1,52 @@
+name: R7 viewer lifecycle review
+on:
+  push:
+    branches: [build/r7-viewer-cache-final-20261125]
+    paths: [.github/workflows/r7-viewer-lifecycle-review.yml]
+permissions:
+  contents: read
+jobs:
+  inspect:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          repository: lyonbegin/hitel-room
+          ref: 32494d922c1f7d6aae9b01c139a2bfbde6832aae
+          persist-credentials: false
+      - name: Inspect document lifetime and rendering in the verified original
+        env:
+          APP_ID: jokbo
+          APP_PACKAGE: com.eduzone.eduzoneviewer
+          APP_VERSION: '4.3.11(2)'
+          APP_SHA256: d45ba34990d4f4eaaad126371023bba74be0ca120b4b26e78af2c4a8fa2ba3a5
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          GITHUB_REPOSITORY=lyonbegin/hitel-room python3 scripts/zocbo_original_dex/download_verified_xapk.py work/src > /tmp/r7-fetch.log
+          python3 - <<'PY'
+          import zipfile, pathlib
+          with zipfile.ZipFile('work/src/jokbo.xapk') as z:
+              base=max((i for i in z.infolist() if i.filename.endswith('.apk')), key=lambda i:i.file_size)
+              pathlib.Path('work/base.apk').write_bytes(z.read(base))
+          PY
+          curl -fsSL --retry 3 https://github.com/skylot/jadx/releases/download/v1.5.7/jadx-1.5.7.zip -o /tmp/jadx.zip
+          unzip -q /tmp/jadx.zip -d /tmp/r7jadx
+          /tmp/r7jadx/bin/jadx -j 3 --no-res -d work/jadx work/base.apk >/tmp/r7-jadx-log || test -d work/jadx/sources
+          python3 - <<'PY'
+          from pathlib import Path
+          import re
+          root=Path('work/jadx/sources')
+          for name in ['ViewerActivity','Y0','R0','P0']:
+              matches=[f for f in root.rglob(name+'.java') if (name=='ViewerActivity' or ('class '+name in f.read_text() and any(t in f.read_text() for t in ['PdfiumCore','PDFDownloadFailException','PDF temp','PDFView'])))]
+              for p in matches:
+                  lines=p.read_text().splitlines()
+                  print('CLASS',p.relative_to(root))
+                  pat=r'onDestroy\(|onCleared\(|\.delete\(|deleteRecursively|PDF temp|clearTemp|cleanup|closeDocument|\.newDocument\(|loadPageType|\.fromFile\('
+                  for i,line in enumerate(lines):
+                      if re.search(pat,line,re.I) and not line.startswith('import') and len(line)<400:
+                          print(str(i+1),line.strip())
+                          if re.search(r'onDestroy\(|onCleared\(|deleteRecursively|cleanup',line,re.I):
+                              print('\n'.join(lines[i+1:i+27]))
+          PY
