@@ -25,7 +25,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           repository: lyonbegin/hitel-room
-          ref: b6f10a18f216ee353618cdd563d4e32c35c0081a
+          ref: 795e98f3aa0dccb4ea1c54d85c2fe80273a16e19
           persist-credentials: false
       - name: Verify cache retention and reopen freshness separately
         run: |
@@ -279,10 +279,10 @@ jobs:
         shell: bash
         run: |
           set -euxo pipefail
-          cp work/Zocbo_4.3.11_Diagnostic_SingleAPK_NetworkFix_20261123.apk work/Zocbo_R7_QuestionPaths_JSON.apk
-          test -s work/Zocbo_R7_QuestionPaths_JSON.apk
-          stat -c "APK_SIZE_BYTES=%s" work/Zocbo_R7_QuestionPaths_JSON.apk
-          sha256sum work/Zocbo_R7_QuestionPaths_JSON.apk | tee -a work/SHA256SUMS.txt
+          cp work/Zocbo_4.3.11_Diagnostic_SingleAPK_NetworkFix_20261123.apk work/Zocbo_R7_QuestionFlow_Trace.apk
+          test -s work/Zocbo_R7_QuestionFlow_Trace.apk
+          stat -c "APK_SIZE_BYTES=%s" work/Zocbo_R7_QuestionFlow_Trace.apk
+          sha256sum work/Zocbo_R7_QuestionFlow_Trace.apk | tee -a work/SHA256SUMS.txt
           python3 - <<'PY'
           import json
           j=json.load(open("work/pdf-api-patch-report.json"))
@@ -297,10 +297,10 @@ jobs:
         run: |
           set -euxo pipefail
           TAG="zocbo-r7-fixed-signature-${GITHUB_RUN_NUMBER}-${GITHUB_RUN_ATTEMPT}"
-          APK=work/Zocbo_R7_QuestionPaths_JSON.apk
+          APK=work/Zocbo_R7_QuestionFlow_Trace.apk
           gh release create "$TAG" -R "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --latest=false \
             --title "R7 · 앱 전용 오프라인 시험지" \
-            --notes "Source b6f10a18f216ee353618cdd563d4e32c35c0081a. Save original question order, qst_seq and qst_img_path as questions.json alongside original exam PDF. No image downloads or URL reconstruction. Existing viewer and signature retained." \
+            --notes "Source 795e98f3aa0dccb4ea1c54d85c2fe80273a16e19. Add redacted model, thumbnail, body adapter, navigation and DOM count diagnostics to existing file log. No credential or content capture added. Existing viewer and signature retained." \
             "$APK" work/pdf-api-patch-report.json work/SHA256SUMS.txt work/signing-proof.txt
           mkdir -p work/release-recheck
           gh release download "$TAG" -R "$GITHUB_REPOSITORY" -D work/release-recheck -p '*.apk'
