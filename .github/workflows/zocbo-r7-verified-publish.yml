@@ -1,0 +1,37 @@
+name: Publish verified R7 completion APK
+on:
+  push:
+    branches:
+      - build/zocbo-r7-json-completion-result-20261126
+    paths:
+      - '.github/workflows/zocbo-r7-verified-publish.yml'
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  publish:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 10
+    env:
+      GH_TOKEN: ${{ github.token }}
+      RELEASE_ID: '458324834'
+      TAG: zocbo-r7-fixed-signature-21-1
+      APK: Zocbo_R7_QuestionPaths_JSON_Result.apk
+      EXPECTED_SHA: 36c049da9b22e7cd027e7d38a1d3c611c6430c3ff78ebe3c2ef25b5749e3b041
+    steps:
+      - name: Validate existing draft and publish its verified APK
+        shell: bash
+        run: |
+          set -euo pipefail
+          repo="$GITHUB_REPOSITORY"
+          gh api "repos/$repo/releases/$RELEASE_ID" > release.json
+          jq -e --arg tag "$TAG" --arg apk "$APK" --arg digest "sha256:$EXPECTED_SHA" '.tag_name == $tag and .target_commitish == "7fd1f1761bca2850270091e737af2e58cbac2fa4" and any(.assets[]; .name == $apk and .state == "uploaded" and .digest == $digest)' release.json
+          asset=$(jq -r --arg apk "$APK" '.assets[] | select(.name == $apk) | .id' release.json)
+          gh api -H 'Accept: application/octet-stream' "repos/$repo/releases/assets/$asset" > "$APK"
+          echo "$EXPECTED_SHA  $APK" | sha256sum -c -
+          gh api -X PATCH "repos/$repo/releases/$RELEASE_ID" -F draft=false --jq '{tag_name,draft,html_url}'
+          mkdir -p verified
+          gh release download "$TAG" -R "$repo" -p "$APK" -D verified
+          echo "$EXPECTED_SHA  verified/$APK" | sha256sum -c -
+          gh release view "$TAG" -R "$repo" --json url,assets --jq '{url,assets:[.assets[]|{name,size,url}]}'
+          echo EXTERNAL_HTTPS_APK_DOWNLOAD_BYTES_VERIFIED
