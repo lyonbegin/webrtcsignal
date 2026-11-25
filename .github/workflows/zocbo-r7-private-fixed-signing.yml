@@ -1,4 +1,4 @@
-name: R7 isolated private fixed-signature test APK
+name: R7 toolbar ON OFF private fixed-signature test APK
 on:
   push:
     branches:
@@ -25,9 +25,50 @@ jobs:
       - uses: actions/checkout@v4
         with:
           repository: lyonbegin/hitel-room
-          ref: c4955e57940021aeb8c473906a4487fd39ca58a6
+          ref: 32494d922c1f7d6aae9b01c139a2bfbde6832aae
           persist-credentials: false
-      - name: Restore or initialize dedicated private test signing key
+      - name: Test current toolbar source and title click ON OFF behavior
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import pathlib, re, json, subprocess
+          p=pathlib.Path("scripts/zocbo_diagnostic/src/com/hitel/zocbodiag")
+          diag=(p/"Diag.java").read_text()
+          bridge=(p/"NativePdfTitleBridge.java").read_text()
+          assert 'new String[]{"로그","복사","저장","지우기"}' in diag
+          assert '"hitel_viewer_display"' in diag and '"show_viewer"' in diag
+          assert 'READING_TITLE_DIRECT_DISABLED' in bridge
+          fragment=bridge.split('public static String titleClickScript(){',1)[1]
+          fragment=fragment.split('return ',1)[1]
+          script=''.join(json.loads(m) for m in re.findall(r'"(?:\\.|[^"\\])*"',fragment))
+          node=r'''
+          const assert = require("node:assert/strict");
+          const script = require("node:fs").readFileSync(0,"utf8");
+          let enabled=true, clicked=0, handler=null;
+          const window={hitelPdfTitleLink:{viewerEnabled:()=>enabled}};
+          const document={addEventListener:(name,fn,capture)=>{assert.equal(name,"click");assert.equal(capture,true);handler=fn;}};
+          assert.equal(eval(script),"reading-title-listener-ready");
+          assert.equal(eval(script),"already-bound");
+          function tap(trusted=true,button=false) {
+            const link={getAttribute:()=> "123",click:()=>{clicked++;}};
+            const row={querySelector:()=>link};
+            const title={closest:()=>row};
+            let prevented=false;
+            handler({isTrusted:trusted,target:{closest:(sel)=>sel.startsWith("button")?(button?{}:null):title},
+              preventDefault:()=>{prevented=true;},stopPropagation:()=>{},stopImmediatePropagation:()=>{}});
+            return prevented;
+          }
+          assert.equal(tap(),true);assert.equal(clicked,1);
+          enabled=false;
+          assert.equal(tap(),true);assert.equal(clicked,1);
+          assert.equal(tap(false),false);assert.equal(clicked,1);
+          assert.equal(tap(true,true),false);assert.equal(clicked,1);
+          enabled=true;assert.equal(tap(),true);assert.equal(clicked,2);
+          console.log("PASS: mocked ON, OFF, re-enable, untrusted click, existing button, duplicate listener");
+          '''
+          subprocess.run(["node","-e",node],input=script,text=True,check=True)
+          PY
+      - name: Restore existing dedicated private test signing key
         shell: bash
         run: |
           set -euo pipefail
@@ -38,11 +79,8 @@ jobs:
             gh release download "$KEY_TAG" -R "$GITHUB_REPOSITORY" -p diagnostic.jks -D work
             gh release download "$KEY_TAG" -R "$GITHUB_REPOSITORY" -p certificate.sha256 -D work
           else
-            # Only the first run may initialize. Subsequent builds fail rather
-            # than silently replace a missing key.
-            keytool -genkeypair -storetype JKS -keystore work/diagnostic.jks -alias diagnostic -keyalg RSA -keysize 2048 -validity 10000 -storepass android -keypass android -dname "CN=HITEL R7 Private Test,O=Diagnostic,C=KR" -noprompt
-            keytool -exportcert -keystore work/diagnostic.jks -alias diagnostic -storepass android | sha256sum | cut -d' ' -f1 > work/certificate.sha256
-            gh release create "$KEY_TAG" -R "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --latest=false --title "PRIVATE R7 test signing material - do not distribute" --notes "Dedicated non-production test signing key. Restricted to readers of this private repository. Do not copy to a public repository or share. Retain for updates." work/diagnostic.jks work/certificate.sha256
+            echo "Existing private test signing key unavailable; refusing to create a replacement" >&2
+            exit 1
           fi
           ACTUAL="$(keytool -exportcert -keystore work/diagnostic.jks -alias diagnostic -storepass android | sha256sum | cut -d' ' -f1)"
           test "$ACTUAL" = "$(cat work/certificate.sha256)"
@@ -93,7 +131,6 @@ jobs:
         run: |
           set -euxo pipefail
           python3 -u scripts/zocbo_diagnostic/patch_smali.py work/decoded work/diag-patch-report.json | tee work/patch-log.txt
-          python3 -u scripts/zocbo_diagnostic/patch_official_download_listener.py work/decoded
           python3 -u scripts/zocbo_diagnostic/fix_network_preflight.py work/decoded work/network-preflight-fix.json | tee work/network-patch-log.txt
           python3 -u scripts/zocbo_diagnostic/patch_pdf_api_smali.py work/decoded work/pdf-api-patch-report.json | tee work/pdf-api-patch-log.txt
           python3 - <<'PY'
@@ -255,7 +292,7 @@ jobs:
             dex=[n for n in f.namelist() if n.startswith("classes") and n.endswith(".dex")]
             print("DEX_COUNT",len(dex))
             assert dex
-            for needle in [b"zocbo_free_exam_trace.txt",b"JS_BRIDGE_goPreviousExam",b"COOKIE_SNAPSHOT",b"VIEWER_FILE_PATH",b"PDF_DOWNLOAD",b"REQUEST_URL_REDACTED",b"JSON_REDACTED",b"VIEWER_INTENT_EXTRA_KEYS",b"TRACE_EXPORT",b"PDF_RAW_CAPTURED",b"VIEWER_MODEL_REQUEST",b"VIEWER_MODEL_SIX_FIELDS_JSON_ORIGINAL",b"NATIVE_PDF_ENTRY_CLICK",b"NATIVE_ORIGINAL_ACTIVITY",b"NATIVE_ORIGINAL_FACTORY_OK",b"NATIVE_ORIGINAL_VIEWER_START",b"READING_TITLE_BRIDGE_REGISTERED",b"READING_TITLE_LISTENER_INJECTED",b"READING_TITLE_SELECTED",b"NATIVE_ORIGINAL_ACTIVITY_EXAM_SOURCE",b"DEVTOOLS_WEBVIEW_DEBUG_ENABLED",b"setWebContentsDebuggingEnabled",b"armOfficialSave",b"officialSaveStatus",b"OFFICIAL_PDF_ARMED",b"AUTO_OFFICIAL_WEBVIEW_STARTED",b"saveExam",b"EXAM_ID_NOT_ON_CURRENT_PAGE",b"EXAM_ROW_MULTIPLE_VISIBLE"]:
+            for needle in [b"zocbo_free_exam_trace.txt",b"JS_BRIDGE_goPreviousExam",b"COOKIE_SNAPSHOT",b"VIEWER_FILE_PATH",b"PDF_DOWNLOAD",b"REQUEST_URL_REDACTED",b"JSON_REDACTED",b"VIEWER_INTENT_EXTRA_KEYS",b"TRACE_EXPORT",b"PDF_RAW_CAPTURED",b"VIEWER_MODEL_REQUEST",b"VIEWER_MODEL_SIX_FIELDS_JSON_ORIGINAL",b"NATIVE_PDF_ENTRY_CLICK",b"NATIVE_ORIGINAL_ACTIVITY",b"NATIVE_ORIGINAL_FACTORY_OK",b"NATIVE_ORIGINAL_VIEWER_START",b"READING_TITLE_BRIDGE_REGISTERED",b"READING_TITLE_LISTENER_INJECTED",b"READING_TITLE_DIRECT_DISABLED",b"NATIVE_ORIGINAL_ACTIVITY_EXAM_SOURCE",b"DEVTOOLS_WEBVIEW_DEBUG_ENABLED",b"setWebContentsDebuggingEnabled",b"VIEWER_DISPLAY_TOGGLE",b"show_viewer",b"hitel_viewer_display",b"viewerEnabled"]:
               ok=any(needle in f.read(d) for d in dex)
               print("DIAG_MARKER",needle.decode(),ok)
               if not ok:raise AssertionError("Instrumentation not embedded: "+needle.decode())
@@ -264,9 +301,10 @@ jobs:
         shell: bash
         run: |
           set -euxo pipefail
-          cp work/Zocbo_4.3.11_Diagnostic_SingleAPK_NetworkFix_20261123.apk work/Zocbo_4.3.11_R7_Persistent_WebView_Save_FixedSignature.apk
-          test -s work/Zocbo_4.3.11_R7_Persistent_WebView_Save_FixedSignature.apk
-          sha256sum work/Zocbo_4.3.11_R7_Persistent_WebView_Save_FixedSignature.apk | tee -a work/SHA256SUMS.txt
+          cp work/Zocbo_4.3.11_Diagnostic_SingleAPK_NetworkFix_20261123.apk work/Zocbo_4.3.11_R7_Toolbar_ON_OFF_FixedSignature.apk
+          test -s work/Zocbo_4.3.11_R7_Toolbar_ON_OFF_FixedSignature.apk
+          stat -c "APK_SIZE_BYTES=%s" work/Zocbo_4.3.11_R7_Toolbar_ON_OFF_FixedSignature.apk
+          sha256sum work/Zocbo_4.3.11_R7_Toolbar_ON_OFF_FixedSignature.apk | tee -a work/SHA256SUMS.txt
           python3 - <<'PY'
           import json
           j=json.load(open("work/pdf-api-patch-report.json"))
@@ -281,10 +319,10 @@ jobs:
         run: |
           set -euxo pipefail
           TAG="zocbo-r7-fixed-signature-${GITHUB_RUN_NUMBER}-${GITHUB_RUN_ATTEMPT}"
-          APK=work/Zocbo_4.3.11_R7_Persistent_WebView_Save_FixedSignature.apk
+          APK=work/Zocbo_4.3.11_R7_Toolbar_ON_OFF_FixedSignature.apk
           gh release create "$TAG" -R "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --latest=false \
-            --title "R7 Persistent WebView Save - Fixed private test signature" \
-            --notes "saveExam starts the same-row official download in the existing WebView without launching or closing an Activity. Original titleSelected still opens the original viewer. R7 original viewer preserved. Explicitly armed official WebView PDF attachment is handled by Android DownloadManager, then validated and saved to Download/HITEL-Zocbo. Native viewer-only cache is not exported. Chrome Console armOfficialSave and officialSaveStatus. CI build and release byte verification only; authenticated attachment callback untested. Uses a fixed private test signing certificate. First migration from randomly signed builds requires reinstall; later updates should retain app data." \
+            --title "R7 Toolbar ON OFF - Fixed private test signature" \
+            --notes "Source 32494d9. Toolbar ON invokes the original authorized user-initiated reading action; OFF suppresses title-triggered launch. OFF does not acquire or retain documents. Original access and retention policies unchanged. CI checks mocked click behavior, APK size, signature and release checksum; authenticated device test not performed." \
             "$APK" work/pdf-api-patch-report.json work/SHA256SUMS.txt work/signing-proof.txt
           mkdir -p work/release-recheck
           gh release download "$TAG" -R "$GITHUB_REPOSITORY" -D work/release-recheck -p '*.apk'
