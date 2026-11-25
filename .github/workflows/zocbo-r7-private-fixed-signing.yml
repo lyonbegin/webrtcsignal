@@ -25,7 +25,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           repository: lyonbegin/hitel-room
-          ref: 53393e054e8dc853fb7dd042bfb46a17f04fbd67
+          ref: 4b407c7cdcc1c65cca0df148035916ca4350fa18
           persist-credentials: false
       - name: Test current toolbar source and title click ON OFF behavior
         run: |
@@ -313,11 +313,23 @@ jobs:
             assert sum(x["hook_count"] for x in j[k])==1, (k,j)
           print("NATIVE_PDF_API_LOG_HOOKS_VERIFIED",j,flush=True)
           PY
-      - uses: actions/upload-artifact@v4
-        with:
-          name: signed-offline-papers
-          path: work/Zocbo_R7_Offline_Papers.apk
-          compression-level: 0
+      - name: Publish new standalone diagnostic APK to external GitHub Release
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euxo pipefail
+          TAG="zocbo-r7-fixed-signature-${GITHUB_RUN_NUMBER}-${GITHUB_RUN_ATTEMPT}"
+          APK=work/Zocbo_R7_Offline_Papers.apk
+          gh release create "$TAG" -R "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --latest=false \
+            --title "R7 · 앱 전용 오프라인 시험지" \
+            --notes "Source 4b407c7cdcc1c65cca0df148035916ca4350fa18. Online ON opens the original viewer. OFF saves eligible PDF responses in app-private storage. Offline launch opens the local reader. Includes the existing fixed testing signature." \
+            "$APK" work/pdf-api-patch-report.json work/SHA256SUMS.txt work/signing-proof.txt
+          mkdir -p work/release-recheck
+          gh release download "$TAG" -R "$GITHUB_REPOSITORY" -D work/release-recheck -p '*.apk'
+          test "$(sha256sum "$APK" | cut -d ' ' -f1)" = "$(sha256sum "work/release-recheck/$(basename "$APK")" | cut -d ' ' -f1)"
+          echo EXTERNAL_HTTPS_APK_DOWNLOAD_BYTES_VERIFIED
+          gh release view "$TAG" -R "$GITHUB_REPOSITORY" --json url,assets --jq '{url:.url,assets:[.assets[]|{name:.name,size:.size,url:.url}]}'
       - name: Enable KVM for the Android device test
         run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
@@ -331,23 +343,6 @@ jobs:
           target: google_apis
           disable-animations: true
           script: bash scripts/zocbo_diagnostic/qa/offline_device.sh work/Zocbo_R7_Offline_Papers.apk
-      - name: Publish new standalone diagnostic APK to external GitHub Release
-        shell: bash
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          set -euxo pipefail
-          TAG="zocbo-r7-fixed-signature-${GITHUB_RUN_NUMBER}-${GITHUB_RUN_ATTEMPT}"
-          APK=work/Zocbo_R7_Offline_Papers.apk
-          gh release create "$TAG" -R "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --latest=false \
-            --title "R7 · 앱 전용 오프라인 시험지" \
-            --notes "Source 53393e054e8dc853fb7dd042bfb46a17f04fbd67. Online ON opens the original viewer. OFF saves eligible PDF responses in app-private storage. Offline launch opens the local reader. Includes the existing fixed testing signature." \
-            "$APK" work/pdf-api-patch-report.json work/SHA256SUMS.txt work/signing-proof.txt
-          mkdir -p work/release-recheck
-          gh release download "$TAG" -R "$GITHUB_REPOSITORY" -D work/release-recheck -p '*.apk'
-          test "$(sha256sum "$APK" | cut -d ' ' -f1)" = "$(sha256sum "work/release-recheck/$(basename "$APK")" | cut -d ' ' -f1)"
-          echo EXTERNAL_HTTPS_APK_DOWNLOAD_BYTES_VERIFIED
-          gh release view "$TAG" -R "$GITHUB_REPOSITORY" --json url,assets --jq '{url:.url,assets:[.assets[]|{name:.name,size:.size,url:.url}]}'
       - name: Remove private test signing material from runner
         if: always()
         shell: bash
