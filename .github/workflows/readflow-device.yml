@@ -8,7 +8,7 @@ name: Read flow device diagnostic
     - .github/workflows/readflow-device.yml
   workflow_dispatch: {}
 permissions:
-  contents: read
+  contents: write
 jobs:
   build:
     runs-on: ubuntu-22.04
@@ -62,15 +62,19 @@ jobs:
         if grep -Eq 'requiredSplitTypes|com.android.vending.splits.required|isSplitRequired' work/manifest.txt; then exit 1; fi
         cd work
         sha256sum Zocbo_ReadFlow_Test.apk | tee SHA256SUMS.txt
-    - name: Deliver only signed application
-      uses: actions/upload-artifact@v4
-      with:
-        name: readflow-device-apk
-        path: |-
-          work/Zocbo_ReadFlow_Test.apk
-          work/SHA256SUMS.txt
-        retention-days: 7
-        if-no-files-found: error
+    - name: Deliver and recheck APK in private release
+      shell: bash
+      run: |
+        set -euo pipefail
+        tag="readflow-device-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
+        test "$(gh repo view "$GITHUB_REPOSITORY" --json visibility --jq .visibility)" = PRIVATE
+        gh release create "$tag" -R "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --latest=false \
+          --title "실기기 열람 흐름 진단 APK" --notes "4.3.11(2). 원래 열람 과정의 시각과 표시 횟수를 기록하는 진단판." \
+          work/Zocbo_ReadFlow_Test.apk work/SHA256SUMS.txt
+        mkdir -p work/download-check
+        gh release download "$tag" -R "$GITHUB_REPOSITORY" -p Zocbo_ReadFlow_Test.apk -D work/download-check
+        cmp work/Zocbo_ReadFlow_Test.apk work/download-check/Zocbo_ReadFlow_Test.apk
+        echo "RELEASE_DOWNLOAD_SHA256_VERIFIED=$tag"
     - name: Clean test key
       if: always()
       run: rm -f work/diagnostic.jks
