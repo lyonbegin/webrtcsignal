@@ -30,8 +30,19 @@ jobs:
         mkdir -p work/evidence
         tar -czf work/evidence/smali.tar.gz -C work/decoded smali
         cp work/universal.apk work/evidence/original.apk
-    - uses: actions/upload-artifact@v4
-      with:
-        name: readflow-worker-input
-        path: work/evidence/
-        retention-days: 3
+    - name: Read exact request contract
+      run: |
+        python3 - <<'PY'
+        import pathlib, gzip, base64, json
+        root=pathlib.Path('work/decoded/smali')
+        picked={}
+        names={'y3/V0.smali','y3/Y0.smali','v3/n.smali','v3/P.smali','i3/z0.smali','com/eduzone/eduzoneviewer/modules/HeaderInterceptor.smali'}
+        for p in root.rglob('*.smali'):
+            s=p.read_text()
+            if str(p.relative_to(root)) in names or 'https://m.zocbo.com/_AppApi/' in s or ('Lretrofit2/http/' in s and ('pdf' in s.lower() or 'expapr' in s.lower())):
+                picked[str(p.relative_to(root))]=s
+        data=base64.b64encode(gzip.compress(json.dumps(picked).encode())).decode()
+        print('CONTRACT_START')
+        for i in range(0,len(data),2000): print('CONTRACT_DATA '+data[i:i+2000])
+        print('CONTRACT_END',len(picked))
+        PY
