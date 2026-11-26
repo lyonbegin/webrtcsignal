@@ -27,7 +27,7 @@ jobs:
         path: upstream
         persist-credentials: false
     - name: Install DEX assembly tools
-      run: sudo apt-get update -qq && sudo apt-get install -y -qq libsmali-java
+      run: sudo apt-get update -qq && sudo apt-get install -y -qq libsmali-java libantlr3-runtime-java
     - name: Build passive read-flow diagnostic
       run: bash android/readflow/build_readflow.sh
     - name: Restore existing dedicated private test signing key
