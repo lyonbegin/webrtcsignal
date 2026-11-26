@@ -13,9 +13,9 @@ echo 'd45ba34990d4f4eaaad126371023bba74be0ca120b4b26e78af2c4a8fa2ba3a5  work/sou
 curl -fLsS --retry 2 --max-time 100 -o work/APKEditor.jar https://github.com/REAndroid/APKEditor/releases/download/V1.4.9/APKEditor-1.4.9.jar
 java -jar work/APKEditor.jar m -i work/source/jokbo.xapk -o work/universal.apk
 unzip -p work/universal.apk classes.dex > work/original.dex
-baksmali disassemble --api 23 -o work/decoded/smali work/original.dex
+java -cp '/usr/share/java/*' org.jf.baksmali.Main disassemble --api 23 -o work/decoded/smali work/original.dex
 python3 "$scripts/patch_observers.py" work/decoded
-smali assemble --api 23 -o work/observed.dex work/decoded/smali
+java -cp '/usr/share/java/*' org.jf.smali.Main assemble --api 23 -o work/observed.dex work/decoded/smali
 javac -source 8 -target 8 -Xlint:-options -cp "$android_jar" -d work/classes "$scripts/src/ReadFlow.java"
 "$sdk/d8" --min-api 23 --lib "$android_jar" --output work/helper-dex $(find work/classes -name '*.class')
 python3 "$scripts/package_readflow.py"
