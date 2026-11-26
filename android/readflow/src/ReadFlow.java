@@ -66,6 +66,8 @@ public final class ReadFlow implements Application.ActivityLifecycleCallbacks {
         } catch (RuntimeException ignored) { }
     }
 
+    public static void bandwidth(int kbps) { note("네트워크 보고 속도 " + kbps + " Kbps · 기존 USB 연결 판정 수정 적용"); }
+
     public static void handoff() { note("목록 웹 화면 → 원본 뷰어 실행 요청"); }
     public static void request() { note("문항 요청 시작"); }
     public static void response(Object model) {
