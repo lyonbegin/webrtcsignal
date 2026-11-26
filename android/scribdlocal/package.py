@@ -18,6 +18,8 @@ with ZipFile(work/'universal.apk') as before, ZipFile(work/'unsigned.apk') as af
  assert all(before.read(n)==after.read(n) for n in unchanged)
  assert b'Lcom/hitel/scribdlocal/LocalPdfs;' in after.read('classes9.dex')
  assert not any(b'com/hitel/zocbo' in after.read(n) for n in dex+['classes9.dex'])
- report={'package':'com.scribd.app.reader0.docs','version':'16.24','original_dex':8,'result_dex':9,'modified_dex':'classes5.dex','unchanged_dex':unchanged,'patches':['ScribdApp.onCreate','PDFViewFragment.N0','bzc.onDocumentLoaded'],'emulator_test':False,'device_test':False}
+ dex_versions={n:int(after.read(n)[4:7]) for n in dex+['classes9.dex']}
+ assert all(v in (35,37,38,39) for v in dex_versions.values()), ('Android 10 incompatible DEX',dex_versions)
+ report={'package':'com.scribd.app.reader0.docs','version':'16.24','original_dex':8,'result_dex':9,'modified_dex':'classes5.dex','unchanged_dex':unchanged,'dex_versions':dex_versions,'patches':['ScribdApp.onCreate','PDFViewFragment.N0','bzc.onDocumentLoaded'],'emulator_test':False,'device_test':False}
  (work/'build-report.json').write_text(json.dumps(report,indent=2))
  print(json.dumps(report,indent=2))

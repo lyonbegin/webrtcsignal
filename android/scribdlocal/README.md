@@ -25,3 +25,15 @@ Validation: Java compilation, DEX assembly, manifest/package metadata, signature
 Device installation returned INSTALL_FAILED_OLDER_SDK (device API 29, original minimum API 32). The Android10 variant changes only minSdkVersion to 29, recompiles the added helper DEX with d8 --min-api 29, and includes device SDK in the startup log. Invoke LocalManifest with a third argument of 29; its default remains 32. Target SDK, package/version and original code remain unchanged. Sign with the same persistent test key.
 
 The 129 direct Android member references in the compiled helper were compared against the SDK API history; none require API >29. This is not a full compatibility certification for the original Scribd code or native libraries. APK minimum SDK 29, ZIP alignment and signature were checked. Original app startup and viewing on Android 10 remain untested; obtain device logcat if it crashes.
+
+## Android 10 startup fix (revision 3)
+
+The provided crash log at 06:26 reports ClassNotFoundException for com.scribd.app.ScribdApp while instantiating the application. APK inspection found classes5.dex assembled as DEX 040; the original is DEX 037 and Android 10 accepts at most DEX 039. ScribdApp is defined in classes5.dex. The previous API29 variant incorrectly reused that DEX 040 file.
+
+Reassemble the existing patched smali with an explicit API level:
+
+```sh
+java -jar smali.jar assemble --api 29 --jobs 4 -o WORK/classes5.dex PATCHED_SMALI_DIRECTORY
+```
+
+Reuse the API29 variant's manifest and helper DEX. Repackage, align and sign with the same test key. package.py now rejects any DEX version outside 035/037/038/039 so this packaging failure cannot silently recur. This change does not modify original login/viewer behavior. No physical-device execution was performed. The older vxb RecyclerView exception at 23:29 is a separate earlier log entry and is not the current startup failure.
