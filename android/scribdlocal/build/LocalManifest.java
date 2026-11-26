@@ -4,13 +4,22 @@ public final class LocalManifest {
   static final String NS="http://schemas.android.com/apk/res/android";
   static void attribute(NodeVisitor v,String name,int id,int type,Object value){v.attr(NS,name,id,type,value);}
   public static void main(String[] args)throws Exception{
-    AxmlWriter writer=new AxmlWriter();final int[] applications={0};
+    AxmlWriter writer=new AxmlWriter();final int[] applications={0},sdkAttributes={0};
+    final int minSdk=args.length>2?Integer.parseInt(args[2]):32;
     new AxmlReader(Files.readAllBytes(Paths.get(args[0]))).accept(new AxmlVisitor(writer){
       public NodeVisitor child(String ns,String name){
         NodeVisitor root=super.child(ns,name);if(!"manifest".equals(name))return root;
         return new NodeVisitor(root){
           public NodeVisitor child(String ns,String name){
-            NodeVisitor node=super.child(ns,name);if(!"application".equals(name))return node;
+            NodeVisitor node=super.child(ns,name);
+            if("uses-sdk".equals(name))return new NodeVisitor(node){
+              public void attr(String ns,String name,int resourceId,int type,Object value){
+                if(NS.equals(ns)&&"minSdkVersion".equals(name)){
+                  sdkAttributes[0]++;super.attr(ns,name,resourceId,16,minSdk);
+                }else super.attr(ns,name,resourceId,type,value);
+              }
+            };
+            if(!"application".equals(name))return node;
             applications[0]++;
             return new NodeVisitor(node){
               public void end(){
@@ -27,6 +36,7 @@ public final class LocalManifest {
       }
     });
     if(applications[0]!=1)throw new IllegalStateException("application count");
+    if(sdkAttributes[0]!=1)throw new IllegalStateException("minSdkVersion count");
     Files.write(Paths.get(args[1]),writer.toByteArray());
   }
 }

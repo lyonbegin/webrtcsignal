@@ -19,3 +19,9 @@ Build: Android SDK 35 platform/build tools, OpenJDK 17, baksmali/smali 3.0.10, A
 Signing: independent persistent test certificate, alias `scribd-local`, PKCS12. The signing file is kept separately in the user's private files, not committed. The store/key password for this development-only key is `android`. This cannot update an official Scribd-signed installation. Do not uninstall existing installations or discard app data automatically.
 
 Validation: Java compilation, DEX assembly, manifest/package metadata, signature and ZIP alignment only. No emulator or authenticated physical-device test was run, as requested. Device behavior requires the user's test logs.
+
+## Android 10 installation test variant (build 2)
+
+Device installation returned INSTALL_FAILED_OLDER_SDK (device API 29, original minimum API 32). The Android10 variant changes only minSdkVersion to 29, recompiles the added helper DEX with d8 --min-api 29, and includes device SDK in the startup log. Invoke LocalManifest with a third argument of 29; its default remains 32. Target SDK, package/version and original code remain unchanged. Sign with the same persistent test key.
+
+The 129 direct Android member references in the compiled helper were compared against the SDK API history; none require API >29. This is not a full compatibility certification for the original Scribd code or native libraries. APK minimum SDK 29, ZIP alignment and signature were checked. Original app startup and viewing on Android 10 remain untested; obtain device logcat if it crashes.

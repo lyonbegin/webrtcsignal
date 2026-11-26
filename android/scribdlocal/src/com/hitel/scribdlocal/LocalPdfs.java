@@ -32,7 +32,7 @@ public final class LocalPdfs {
   public static synchronized void init(Application application) {
     if(app!=null)return;
     app=application.getApplicationContext();
-    log("INIT Scribd 16.24 local PDF build 1");
+    log("INIT Scribd 16.24 local PDF build 2 sdk="+Build.VERSION.SDK_INT);
     application.registerActivityLifecycleCallbacks(new Application.ActivityLifecycleCallbacks(){
       public void onActivityCreated(Activity a,Bundle b){}
       public void onActivityStarted(Activity a){}
