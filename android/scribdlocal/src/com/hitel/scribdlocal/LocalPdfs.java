@@ -25,6 +25,7 @@ public final class LocalPdfs {
   private static final Map<Object,Source> SOURCES=new WeakHashMap<>();
   private static final Set<Integer> ACTIVE=new HashSet<>();
   private static volatile Context app;
+  private static final Map<Activity,AlertDialog> LOG_DIALOGS=new WeakHashMap<>();
   private static final class Source {
     final int id; final String title; final File file; final Object provider;
     Source(int id,String title,File file,Object provider){this.id=id;this.title=title;this.file=file;this.provider=provider;}
@@ -42,9 +43,9 @@ public final class LocalPdfs {
           a.getWindow().getDecorView().post(()->install(a));
       }
       public void onActivityPaused(Activity a){}
-      public void onActivityStopped(Activity a){}
+      public void onActivityStopped(Activity a){dismissLogs(a);}
       public void onActivitySaveInstanceState(Activity a,Bundle b){}
-      public void onActivityDestroyed(Activity a){}
+      public void onActivityDestroyed(Activity a){dismissLogs(a);}
     });
     final Thread.UncaughtExceptionHandler previous=Thread.getDefaultUncaughtExceptionHandler();
     Thread.setDefaultUncaughtExceptionHandler((thread,error)->{
@@ -203,13 +204,22 @@ public final class LocalPdfs {
       byte[] b=new byte[8192];int n;while((n=in.read(b))!=-1)out.write(b,0,n);return out.toString("UTF-8");
     }catch(Exception e){return "아직 로그가 없습니다.";}
   }
+  static void dismissLogs(Activity host){
+    AlertDialog dialog=LOG_DIALOGS.remove(host);
+    if(dialog!=null&&dialog.isShowing())dialog.dismiss();
+  }
   static void showLogs(Activity host){
+    if(host.isFinishing()||host.isDestroyed())return;
+    dismissLogs(host);
     String text=logs();TextView view=new TextView(host);view.setText(text);view.setTextIsSelectable(true);view.setTextSize(11);view.setPadding(16,16,16,16);
     ScrollView scroll=new ScrollView(host);scroll.addView(view);
-    new AlertDialog.Builder(host).setTitle("Scribd 16.24 · 로컬 PDF 로그").setView(scroll)
+    AlertDialog dialog=new AlertDialog.Builder(host).setTitle("Scribd 16.24 · 로컬 PDF 로그").setView(scroll)
       .setPositiveButton("복사",(d,w)->{
         ((ClipboardManager)host.getSystemService(Context.CLIPBOARD_SERVICE)).setPrimaryClip(ClipData.newPlainText("Scribd_Local_Log",text));
         Toast.makeText(host,"로그를 복사했습니다.",Toast.LENGTH_SHORT).show();
-      }).setNegativeButton("닫기",null).show();
+      }).setNegativeButton("닫기",null).create();
+    dialog.setOnDismissListener(d->{if(LOG_DIALOGS.get(host)==dialog)LOG_DIALOGS.remove(host);});
+    LOG_DIALOGS.put(host,dialog);
+    try{dialog.show();}catch(WindowManager.BadTokenException e){LOG_DIALOGS.remove(host);error("LOG_DIALOG",e);}
   }
 }
