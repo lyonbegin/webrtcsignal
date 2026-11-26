@@ -1,0 +1,76 @@
+name: Read flow device diagnostic
+'on':
+  push:
+    branches:
+    - build/readflow-device-20261126
+    paths:
+    - android/readflow/**
+    - .github/workflows/readflow-device.yml
+  workflow_dispatch: {}
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 20
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+    - uses: actions/checkout@v4
+      with:
+        persist-credentials: false
+    - name: Get pinned original input downloader
+      uses: actions/checkout@v4
+      with:
+        repository: lyonbegin/hitel-room
+        ref: d7cc8f4d265228f6614b7ed0ff49b7e00ab4ce9e
+        path: upstream
+        persist-credentials: false
+    - name: Install DEX assembly tools
+      run: sudo apt-get update -qq && sudo apt-get install -y -qq libsmali-java
+    - name: Build passive read-flow diagnostic
+      run: bash android/readflow/build_readflow.sh
+    - name: Restore existing dedicated private test signing key
+      shell: bash
+      run: |
+        set -euo pipefail
+        umask 077
+        mkdir -p work
+        KEY_TAG=zocbo-r7-private-test-signing-key-v1
+        if gh release view "$KEY_TAG" -R "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+          gh release download "$KEY_TAG" -R "$GITHUB_REPOSITORY" -p diagnostic.jks -D work
+          gh release download "$KEY_TAG" -R "$GITHUB_REPOSITORY" -p certificate.sha256 -D work
+        else
+          echo "Existing private test signing key unavailable; refusing to create a replacement" >&2
+          exit 1
+        fi
+        ACTUAL="$(keytool -exportcert -keystore work/diagnostic.jks -alias diagnostic -storepass android | sha256sum | cut -d' ' -f1)"
+        test "$ACTUAL" = "$(cat work/certificate.sha256)"
+        echo "FIXED_TEST_CERTIFICATE_SHA256=$ACTUAL"
+    - name: Sign and verify APK
+      shell: bash
+      run: |
+        set -euo pipefail
+        SDK_BUILD="$(find "$ANDROID_HOME/build-tools" -mindepth 1 -maxdepth 1 -type d | sort -V | tail -1)"
+        "$SDK_BUILD/apksigner" sign --ks work/diagnostic.jks --ks-pass pass:android --key-pass pass:android --ks-key-alias diagnostic --out work/Zocbo_ReadFlow_Test.apk work/aligned.apk
+        "$SDK_BUILD/apksigner" verify --verbose --print-certs work/Zocbo_ReadFlow_Test.apk > work/signature.txt
+        grep -Fi "$(cat work/certificate.sha256)" work/signature.txt
+        "$SDK_BUILD/zipalign" -c -P 16 4 work/Zocbo_ReadFlow_Test.apk
+        "$SDK_BUILD/aapt" dump badging work/Zocbo_ReadFlow_Test.apk > work/badging.txt
+        grep -F "package: name='com.eduzone.eduzoneviewer'" work/badging.txt
+        "$SDK_BUILD/aapt" dump xmltree work/Zocbo_ReadFlow_Test.apk AndroidManifest.xml > work/manifest.txt
+        if grep -Eq 'requiredSplitTypes|com.android.vending.splits.required|isSplitRequired' work/manifest.txt; then exit 1; fi
+        cd work
+        sha256sum Zocbo_ReadFlow_Test.apk | tee SHA256SUMS.txt
+    - name: Deliver only signed application
+      uses: actions/upload-artifact@v4
+      with:
+        name: readflow-device-apk
+        path: |-
+          work/Zocbo_ReadFlow_Test.apk
+          work/SHA256SUMS.txt
+        retention-days: 7
+        if-no-files-found: error
+    - name: Clean test key
+      if: always()
+      run: rm -f work/diagnostic.jks
