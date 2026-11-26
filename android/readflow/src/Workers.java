@@ -25,9 +25,9 @@ public final class Workers {
     private WeakReference<TextView> panel = new WeakReference<>(null);
     private boolean enabled, handshake, recoverQueue;
     private long handshakeSerial;
-    private long resumeSerial;
-    private boolean locatingResume;
-    private String resumeAfter = "";
+    private long countSerial;
+    private boolean countingFolders;
+    private int resumeCount;
     private int succeeded, failed;
     private String queueInfo = "목록 시작을 눌러 주십시오.", lastError = "";
     private long handshakeAt;
@@ -82,12 +82,12 @@ public final class Workers {
             if (find(a.findViewById(android.R.id.content)) == null) {
                 queueInfo = "기출 목록 화면에서 시작해 주십시오."; render(); return;
             }
-            if (enabled || locatingResume) return;
-            locateResumeAndStart();
+            if (enabled || countingFolders) return;
+            countAndStart();
         });
         Button stop = new Button(a); stop.setText("일시정지 · 진행 중인 작업은 완료"); body.addView(stop);
         stop.setOnClickListener(v -> {
-            enabled = false; resumeSerial++; locatingResume = false;
+            enabled = false; countSerial++; countingFolders = false;
             screen(a, false); log("PAUSE", "", ""); render();
         });
         new AlertDialog.Builder(a).setTitle("시험지 동시 처리 · 최대 5개").setView(body)
@@ -97,47 +97,33 @@ public final class Workers {
             }).show();
         render();
     }
-    // Only inspect folder metadata; never read all completion JSON files.
-    private String latestCompletedFolder() throws IOException {
-        File[] entries = folder.listFiles();
-        if (entries == null) throw new IOException("RESUME_DIRECTORY_LIST_FAILED");
-        java.util.ArrayList<java.util.Map.Entry<File, Long>> candidates = new java.util.ArrayList<>();
-        for (File entry : entries) {
-            if (entry.getName().matches("[1-9][0-9]{0,9}") && entry.isDirectory())
-                candidates.add(new java.util.AbstractMap.SimpleImmutableEntry<>(entry, entry.lastModified()));
-        }
-        java.util.Collections.sort(candidates, (a, b) -> Long.compare(b.getValue(), a.getValue()));
-        for (java.util.Map.Entry<File, Long> candidate : candidates) {
-            File dir = candidate.getKey();
-            File marker = new File(dir, "complete.json");
-            if (!marker.isFile()) continue;
-            try {
-                JSONObject done = new JSONObject(PaperJob.read(marker));
-                if (dir.getName().equals(done.optString("examNo"))) return dir.getName();
-            } catch (Exception ignored) { }
-        }
-        return "";
-    }
-    private void locateResumeAndStart() {
-        final long serial = ++resumeSerial;
-        locatingResume = true; lastError = ""; queueInfo = "최근 저장 폴더 확인 중"; render();
+    // PaperJob creates numeric exam directories. Count their names only;
+    // no per-entry stat, timestamps, completion file or PDF inspection.
+    private void countAndStart() {
+        final long serial = ++countSerial;
+        countingFolders = true; lastError = ""; queueInfo = "저장 폴더 개수 확인 중"; render();
         new Thread(() -> {
-            String anchor = "", failure = "";
-            try { anchor = latestCompletedFolder(); }
-            catch (Exception e) { failure = OriginalApi.reason(e); }
-            final String found = anchor, problem = failure;
+            String[] names = folder.list();
+            int count = 0;
+            if (names != null) {
+                java.util.regex.Pattern exam = java.util.regex.Pattern.compile("[1-9][0-9]{0,9}");
+                for (String name : names) {
+                    if (exam.matcher(name).matches()) count++;
+                }
+            }
+            final int total = count;
             main.post(() -> {
-                if (serial != resumeSerial) return;
-                locatingResume = false;
-                if (!problem.isEmpty()) { lastError = problem; queueInfo = "재시작 위치 확인 실패"; render(); return; }
-                resumeAfter = found;
+                if (serial != countSerial) return;
+                countingFolders = false;
+                if (names == null) { lastError = "RESUME_DIRECTORY_LIST_FAILED"; render(); return; }
+                resumeCount = total;
                 enabled = true;
-                queueInfo = found.isEmpty() ? "첫 목록부터 시작" : "재시작 기준 시험지 " + found;
-                Activity current = activity.get(); if (current != null) screen(current, true);
-                log("START", "", "");
+                queueInfo = "저장 폴더 " + total + " · 재개 순번 " + ((long)total + 1);
+                Activity a = activity.get(); if (a != null) screen(a, true);
+                log("START", "", "resumeCount=" + total);
                 render();
             });
-        }, "readflow-resume-folder").start();
+        }, "readflow-count-folders").start();
     }
     private String report() {
         StringBuilder b = new StringBuilder(enabled ? "실행 중" : "정지 / 대기");
@@ -191,7 +177,7 @@ public final class Workers {
         String recovery = recoverQueue ? "window.hitelWorkerQueue.recover(" + new JSONArray(java.util.Arrays.asList(pool.activeIds())) + ");" : "";
         recoverQueue = false;
         try {
-            w.evaluateJavascript(script + ";" + recovery + "window.hitelWorkerQueue.start("+JSONObject.quote(resumeAfter)+");JSON.stringify(window.hitelWorkerQueue.take("+count+"))", raw -> {
+            w.evaluateJavascript(script + ";" + recovery + "window.hitelWorkerQueue.start("+resumeCount+");JSON.stringify(window.hitelWorkerQueue.take("+count+"))", raw -> {
                 if (serial != handshakeSerial) return;
                 handshake = false;
                 try {
@@ -199,7 +185,7 @@ public final class Workers {
                     if (!(value instanceof String)) throw new IOException("QUEUE_RESPONSE_INVALID");
                     JSONObject batch = new JSONObject((String)value), status = batch.getJSONObject("status");
                     queueInfo = "목록 " + status.optInt("seen") + " · 대기 " + status.optInt("buffered")
-                        + " · 읽은 페이지 " + status.optInt("scanned");
+                        + " · 읽은 페이지 " + status.optInt("scanned") + " · 재개 기준 " + status.optInt("skipCount");
                     String error = status.optString("error");
                     if (!error.isEmpty()) { enabled = false; lastError = error; }
                     JSONArray jobs = batch.getJSONArray("jobs");

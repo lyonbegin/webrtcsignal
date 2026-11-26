@@ -1,10 +1,10 @@
 (function () {
     'use strict';
-    if (window.hitelWorkerQueue && window.hitelWorkerQueue.version === 1) return 'ready';
+    if (window.hitelWorkerQueue && window.hitelWorkerQueue.version === 3) return 'ready';
     const ready = [], leased = new Map(), seen = new Set();
     let db = null, key, pageRows = [], position = 0, filling = false;
     let started = false, ended = false, error = '', scanned = 0, completed = 0, failed = 0;
-    let resumeAfter = '';
+    let skipCount = 0;
     let epoch = String(Date.now()) + '-' + Math.random().toString(16).slice(2), seq = 0;
     function open() {
         return new Promise((resolve, reject) => {
@@ -28,13 +28,11 @@
             t.onerror = t.onabort = () => reject(t.error || new Error('목록 읽기 실패'));
         });
     }
-    function examId(row) {
-        return String(typeof row === 'object' && row !== null ? (row.expapr_no || row.examNo || '') : row);
-    }
     function enqueue(row) {
-        const id = examId(row);
+        const id = String(typeof row === 'object' && row !== null ? (row.expapr_no || row.examNo || '') : row);
         if (!/^[1-9][0-9]{0,9}$/.test(id) || Number(id) > 2147483647 || seen.has(id)) return false;
         seen.add(id);
+        if (seen.size <= skipCount) return false;
         ready.push({id: id, title: String(row.expapr_title || row.title || id), token: epoch + ':' + (++seq)});
         return true;
     }
@@ -49,7 +47,7 @@
                     const p = await nextPage();
                     if (!p) {
                         ended = true; db.close(); db = null;
-                        if (resumeAfter) error = '재시작 기준 시험지를 목록에서 찾을 수 없습니다: ' + resumeAfter;
+                        if (seen.size < skipCount) error = '저장 폴더 개수가 고유 목록 개수를 초과합니다: ' + skipCount;
                         break;
                     }
                     key = p.key; scanned++;
@@ -58,22 +56,15 @@
                     if (!response || !Array.isArray(response.list)) throw new Error('response.list 형식 오류: 페이지 ' + scanned);
                     pageRows = response.list; position = 0;
                 }
-                while (position < pageRows.length && ready.length < 100) {
-                    const row = pageRows[position++];
-                    if (resumeAfter) {
-                        const id = examId(row);
-                        if (/^[1-9][0-9]{0,9}$/.test(id) && Number(id) <= 2147483647) seen.add(id);
-                        if (id === resumeAfter) resumeAfter = '';
-                    } else enqueue(row);
-                }
+                while (position < pageRows.length && ready.length < 100) enqueue(pageRows[position++]);
             }
         } catch (e) { error = String(e.message || e); }
         finally { filling = false; }
     }
     const api = {
-        version: 1,
-        start(afterId) {
-            if (!started) resumeAfter = String(afterId || '');
+        version: 3,
+        start(count) {
+            if (!started) skipCount = Math.max(0, Math.floor(Number(count) || 0));
             started = true; fill(); return this.status();
         },
         push(rows) { rows.forEach(enqueue); return this.status(); },
@@ -98,7 +89,7 @@
         },
         status() {
             return {epoch: epoch, started: started, buffered: ready.length, leased: leased.size,
-                scanned: scanned, seen: seen.size, completed: completed, failed: failed,
+                scanned: scanned, seen: seen.size, completed: completed, failed: failed, skipCount: skipCount,
                 done: ended && !ready.length && !leased.size, sourceDone: ended, error: error};
         }
     };
