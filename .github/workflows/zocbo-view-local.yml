@@ -1,0 +1,84 @@
+name: Zocbo view and local PDF APK
+'on':
+  push:
+    branches:
+    - build/zocbo-view-local-20261127
+    paths:
+    - android/viewlocal/**
+    - .github/workflows/zocbo-view-local.yml
+  workflow_dispatch: {}
+permissions:
+  contents: write
+jobs:
+  build:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 20
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+    - uses: actions/checkout@v4
+      with:
+        persist-credentials: false
+    - name: Get implemented R7 viewer and local storage source
+      uses: actions/checkout@v4
+      with:
+        repository: lyonbegin/hitel-room
+        ref: 8067c72cb0ea049fcd5a0802c23c82de8e667adf
+        path: upstream
+        persist-credentials: false
+    - name: Install DEX assembly tools
+      run: sudo apt-get update -qq && sudo apt-get install -y -qq libsmali-java libantlr3-runtime-java
+    - name: Build installable APK
+      run: |
+        cd upstream
+        bash scripts/zocbo_diagnostic/build/view_local.sh
+        mv work ../work
+    - name: Restore existing dedicated private test signing key
+      shell: bash
+      run: |
+        set -euo pipefail
+        umask 077
+        mkdir -p work
+        KEY_TAG=zocbo-r7-private-test-signing-key-v1
+        if gh release view "$KEY_TAG" -R "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+          gh release download "$KEY_TAG" -R "$GITHUB_REPOSITORY" -p diagnostic.jks -D work
+          gh release download "$KEY_TAG" -R "$GITHUB_REPOSITORY" -p certificate.sha256 -D work
+        else
+          echo "Existing private test signing key unavailable; refusing to create a replacement" >&2
+          exit 1
+        fi
+        ACTUAL="$(keytool -exportcert -keystore work/diagnostic.jks -alias diagnostic -storepass android | sha256sum | cut -d' ' -f1)"
+        test "$ACTUAL" = "$(cat work/certificate.sha256)"
+        echo "FIXED_TEST_CERTIFICATE_SHA256=$ACTUAL"
+    - name: Sign and verify APK
+      shell: bash
+      run: |
+        set -euo pipefail
+        SDK_BUILD="$(find "$ANDROID_HOME/build-tools" -mindepth 1 -maxdepth 1 -type d | sort -V | tail -1)"
+        "$SDK_BUILD/apksigner" sign --ks work/diagnostic.jks --ks-pass pass:android --key-pass pass:android --ks-key-alias diagnostic --out work/Zocbo_View_And_Local_Test.apk work/aligned.apk
+        "$SDK_BUILD/apksigner" verify --verbose --print-certs work/Zocbo_View_And_Local_Test.apk > work/signature.txt
+        grep -Fi "$(cat work/certificate.sha256)" work/signature.txt
+        "$SDK_BUILD/zipalign" -c -P 16 4 work/Zocbo_View_And_Local_Test.apk
+        "$SDK_BUILD/aapt" dump badging work/Zocbo_View_And_Local_Test.apk > work/badging.txt
+        grep -F "package: name='com.eduzone.eduzoneviewer'" work/badging.txt
+        "$SDK_BUILD/aapt" dump xmltree work/Zocbo_View_And_Local_Test.apk AndroidManifest.xml > work/manifest.txt
+        if grep -Eq 'requiredSplitTypes|com.android.vending.splits.required|isSplitRequired' work/manifest.txt; then exit 1; fi
+        cd work
+        sha256sum Zocbo_View_And_Local_Test.apk | tee SHA256SUMS.txt
+    - name: Deliver and recheck APK in private release
+      shell: bash
+      run: |
+        set -euo pipefail
+        tag="zocbo-view-local-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
+        test "$(gh repo view "$GITHUB_REPOSITORY" --json visibility --jq .visibility)" = PRIVATE
+        gh release create "$tag" -R "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --latest=false \
+          --title "PDF 열람·동시 저장·로컬 파일 열기" --notes "R7 f4afa6af 기반. 원래 뷰어로 PDF를 보면서 앱 로컬 폴더에 동시 저장. 로컬 열람 버튼은 Android 파일 선택창을 열며 저장한 시험지 폴더 및 다른 로컬 PDF를 선택할 수 있습니다. 기존 private test 인증서 사용. 컴파일·서명·패키징 확인만 수행. 실기기 동작 검증 전 테스트 APK." \
+          work/Zocbo_View_And_Local_Test.apk work/SHA256SUMS.txt
+        mkdir -p work/download-check
+        gh release download "$tag" -R "$GITHUB_REPOSITORY" -p Zocbo_View_And_Local_Test.apk -D work/download-check
+        cmp work/Zocbo_View_And_Local_Test.apk work/download-check/Zocbo_View_And_Local_Test.apk
+        echo "RELEASE_DOWNLOAD_SHA256_VERIFIED=$tag"
+    - name: Clean test key
+      if: always()
+      run: rm -f work/diagnostic.jks
+
