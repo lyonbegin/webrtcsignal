@@ -16,11 +16,13 @@ gate=re.compile(
  r"(?:(?!\.end method).){0,200}?"
  r")const/16 v2, 0x64"
  r"(?:(?!\.end method).){0,200}?"
- r"if-ge v1, v2, :cond_1b",re.S
+ r"if-ge v1, v2, :[A-Za-z0-9_]+",re.S
 )
 ms=list(gate.finditer(s))
 print("MATCH_EXACT_100KBPS_GATE",len(ms),flush=True)
 if len(ms)!=1:
+
+ for hit in re.finditer(r"const/16 v\\d+, 0x64", s): print("GATE_CONTEXT", s[max(0,hit.start()-650):hit.end()+450], flush=True)
  raise SystemExit("ABORT_UNEXPECTED_GATE_SHAPE")
 m=ms[0]
 whole=m.group(0)
@@ -35,3 +37,4 @@ report={"target":str(f),"originalThresholdKbps":100,"diagnosticThresholdKbps":0,
 out=Path(sys.argv[2]) if len(sys.argv)>2 else Path("work/network-preflight-fix.json")
 out.write_text(json.dumps(report,indent=2),"utf-8")
 print("PATCH_VERIFIED",json.dumps(report),flush=True)
+print("RESTORED_GATE_SOURCE", replacement, flush=True)
