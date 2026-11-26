@@ -1,0 +1,37 @@
+name: ReadFlow five-worker build
+'on':
+  push:
+    branches: [build/readflow-five-workers-20261126]
+    paths: ['android/readflow/**', '.github/workflows/readflow-workers.yml']
+  workflow_dispatch: {}
+permissions:
+  contents: write
+jobs:
+  inspect:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 20
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+    - uses: actions/checkout@v4
+      with:
+        persist-credentials: false
+    - uses: actions/checkout@v4
+      with:
+        repository: lyonbegin/hitel-room
+        ref: d7cc8f4d265228f6614b7ed0ff49b7e00ab4ce9e
+        path: upstream
+        persist-credentials: false
+    - run: sudo apt-get update -qq && sudo apt-get install -y -qq libsmali-java libantlr3-runtime-java
+    - name: Extract exact original DEX for worker integration
+      run: |
+        sed '/python3 "$scripts\/patch_observers.py"/,$d' android/readflow/build_readflow.sh > /tmp/inspect.sh
+        bash /tmp/inspect.sh
+        mkdir -p work/evidence
+        tar -czf work/evidence/smali.tar.gz -C work/decoded smali
+        cp work/universal.apk work/evidence/original.apk
+    - uses: actions/upload-artifact@v4
+      with:
+        name: readflow-worker-input
+        path: work/evidence/
+        retention-days: 3
