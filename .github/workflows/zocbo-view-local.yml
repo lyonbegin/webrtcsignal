@@ -23,7 +23,7 @@ jobs:
       uses: actions/checkout@v4
       with:
         repository: lyonbegin/hitel-room
-        ref: 8067c72cb0ea049fcd5a0802c23c82de8e667adf
+        ref: b48411c6d55b3a0fbefea761182132838dd5529e
         path: upstream
         persist-credentials: false
     - name: Install DEX assembly tools
