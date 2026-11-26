@@ -36,10 +36,10 @@ jobs:
         import pathlib, gzip, base64, json
         root=pathlib.Path('work/decoded/smali')
         picked={}
-        names={'y3/V0.smali','y3/Y0.smali','v3/n.smali','v3/P.smali','i3/z0.smali','com/eduzone/eduzoneviewer/modules/HeaderInterceptor.smali'}
+        names={'y3/V0.smali','y3/Y0.smali','v3/n.smali','v3/P.smali','i3/z0.smali','com/eduzone/eduzoneviewer/modules/HeaderInterceptor.smali','f3/a.smali','com/eduzone/eduzoneviewer/repository/E.smali','k1/c.smali'}
         for p in root.rglob('*.smali'):
             s=p.read_text()
-            if str(p.relative_to(root)) in names or 'https://m.zocbo.com/_AppApi/' in s or ('Lretrofit2/http/' in s and ('pdf' in s.lower() or 'expapr' in s.lower())):
+            if str(p.relative_to(root)) in names or 'Ly3/V0;-><init>' in s or 'Lv3/P;->x()' in s or 'https://m.zocbo.com/_AppApi/' in s or ('Lretrofit2/http/' in s and ('pdf' in s.lower() or 'expapr' in s.lower())):
                 picked[str(p.relative_to(root))]=s
         data=base64.b64encode(gzip.compress(json.dumps(picked).encode())).decode()
         print('CONTRACT_START')
