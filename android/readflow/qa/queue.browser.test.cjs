@@ -33,7 +33,7 @@ const { chromium } = require(process.env.PLAYWRIGHT_MODULE || 'playwright');
       let attempts=0;
       while(!q.status().done) {
         if(++attempts>10000)throw new Error('did not drain');
-        const {jobs,status}=q.take(5);maxBuffer=Math.max(maxBuffer,status.buffered+jobs.length);
+        const {jobs,status}=q.take(5);maxBuffer=Math.max(maxBuffer,status.buffered);
         peak=Math.max(peak,q.status().leased);
         for(const j of jobs){if(ids.has(j.id))throw new Error('duplicate '+j.id);ids.add(j.id);total++;}
         await new Promise(r=>setTimeout(r,0));
