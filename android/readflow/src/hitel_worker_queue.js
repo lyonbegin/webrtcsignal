@@ -4,6 +4,7 @@
     const ready = [], leased = new Map(), seen = new Set();
     let db = null, key, pageRows = [], position = 0, filling = false;
     let started = false, ended = false, error = '', scanned = 0, completed = 0, failed = 0;
+    let resumeAfter = '';
     let epoch = String(Date.now()) + '-' + Math.random().toString(16).slice(2), seq = 0;
     function open() {
         return new Promise((resolve, reject) => {
@@ -27,8 +28,11 @@
             t.onerror = t.onabort = () => reject(t.error || new Error('목록 읽기 실패'));
         });
     }
+    function examId(row) {
+        return String(typeof row === 'object' && row !== null ? (row.expapr_no || row.examNo || '') : row);
+    }
     function enqueue(row) {
-        const id = String(typeof row === 'object' && row !== null ? (row.expapr_no || row.examNo || '') : row);
+        const id = examId(row);
         if (!/^[1-9][0-9]{0,9}$/.test(id) || Number(id) > 2147483647 || seen.has(id)) return false;
         seen.add(id);
         ready.push({id: id, title: String(row.expapr_title || row.title || id), token: epoch + ':' + (++seq)});
@@ -43,21 +47,35 @@
             while (ready.length < 100 && !ended) {
                 if (position >= pageRows.length) {
                     const p = await nextPage();
-                    if (!p) { ended = true; db.close(); db = null; break; }
+                    if (!p) {
+                        ended = true; db.close(); db = null;
+                        if (resumeAfter) error = '재시작 기준 시험지를 목록에서 찾을 수 없습니다: ' + resumeAfter;
+                        break;
+                    }
                     key = p.key; scanned++;
                     let response = p.value.response;
                     if (typeof response === 'string') response = JSON.parse(response);
                     if (!response || !Array.isArray(response.list)) throw new Error('response.list 형식 오류: 페이지 ' + scanned);
                     pageRows = response.list; position = 0;
                 }
-                while (position < pageRows.length && ready.length < 100) enqueue(pageRows[position++]);
+                while (position < pageRows.length && ready.length < 100) {
+                    const row = pageRows[position++];
+                    if (resumeAfter) {
+                        const id = examId(row);
+                        if (/^[1-9][0-9]{0,9}$/.test(id) && Number(id) <= 2147483647) seen.add(id);
+                        if (id === resumeAfter) resumeAfter = '';
+                    } else enqueue(row);
+                }
             }
         } catch (e) { error = String(e.message || e); }
         finally { filling = false; }
     }
     const api = {
         version: 1,
-        start() { started = true; fill(); return this.status(); },
+        start(afterId) {
+            if (!started) resumeAfter = String(afterId || '');
+            started = true; fill(); return this.status();
+        },
         push(rows) { rows.forEach(enqueue); return this.status(); },
         take(count) {
             const jobs = ready.splice(0, Math.max(0, Math.min(5, count | 0)));

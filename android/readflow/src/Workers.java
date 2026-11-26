@@ -25,6 +25,9 @@ public final class Workers {
     private WeakReference<TextView> panel = new WeakReference<>(null);
     private boolean enabled, handshake, recoverQueue;
     private long handshakeSerial;
+    private long resumeSerial;
+    private boolean locatingResume;
+    private String resumeAfter = "";
     private int succeeded, failed;
     private String queueInfo = "목록 시작을 눌러 주십시오.", lastError = "";
     private long handshakeAt;
@@ -79,16 +82,62 @@ public final class Workers {
             if (find(a.findViewById(android.R.id.content)) == null) {
                 queueInfo = "기출 목록 화면에서 시작해 주십시오."; render(); return;
             }
-            enabled = true; lastError = ""; screen(a, true); log("START", "", ""); render();
+            if (enabled || locatingResume) return;
+            locateResumeAndStart();
         });
         Button stop = new Button(a); stop.setText("일시정지 · 진행 중인 작업은 완료"); body.addView(stop);
-        stop.setOnClickListener(v -> { enabled = false; screen(a, false); log("PAUSE", "", ""); render(); });
+        stop.setOnClickListener(v -> {
+            enabled = false; resumeSerial++; locatingResume = false;
+            screen(a, false); log("PAUSE", "", ""); render();
+        });
         new AlertDialog.Builder(a).setTitle("시험지 동시 처리 · 최대 5개").setView(body)
             .setPositiveButton("닫기", null).setNeutralButton("상태 복사", (d,w) -> {
                 ClipboardManager c = (ClipboardManager) a.getSystemService(Context.CLIPBOARD_SERVICE);
                 if (c != null) c.setPrimaryClip(ClipData.newPlainText("ReadFlow Workers", report()));
             }).show();
         render();
+    }
+    // Only inspect folder metadata; never read all completion JSON files.
+    private String latestCompletedFolder() throws IOException {
+        File[] entries = folder.listFiles();
+        if (entries == null) throw new IOException("RESUME_DIRECTORY_LIST_FAILED");
+        java.util.ArrayList<java.util.Map.Entry<File, Long>> candidates = new java.util.ArrayList<>();
+        for (File entry : entries) {
+            if (entry.getName().matches("[1-9][0-9]{0,9}") && entry.isDirectory())
+                candidates.add(new java.util.AbstractMap.SimpleImmutableEntry<>(entry, entry.lastModified()));
+        }
+        java.util.Collections.sort(candidates, (a, b) -> Long.compare(b.getValue(), a.getValue()));
+        for (java.util.Map.Entry<File, Long> candidate : candidates) {
+            File dir = candidate.getKey();
+            File marker = new File(dir, "complete.json");
+            if (!marker.isFile()) continue;
+            try {
+                JSONObject done = new JSONObject(PaperJob.read(marker));
+                if (dir.getName().equals(done.optString("examNo"))) return dir.getName();
+            } catch (Exception ignored) { }
+        }
+        return "";
+    }
+    private void locateResumeAndStart() {
+        final long serial = ++resumeSerial;
+        locatingResume = true; lastError = ""; queueInfo = "최근 저장 폴더 확인 중"; render();
+        new Thread(() -> {
+            String anchor = "", failure = "";
+            try { anchor = latestCompletedFolder(); }
+            catch (Exception e) { failure = OriginalApi.reason(e); }
+            final String found = anchor, problem = failure;
+            main.post(() -> {
+                if (serial != resumeSerial) return;
+                locatingResume = false;
+                if (!problem.isEmpty()) { lastError = problem; queueInfo = "재시작 위치 확인 실패"; render(); return; }
+                resumeAfter = found;
+                enabled = true;
+                queueInfo = found.isEmpty() ? "첫 목록부터 시작" : "재시작 기준 시험지 " + found;
+                Activity current = activity.get(); if (current != null) screen(current, true);
+                log("START", "", "");
+                render();
+            });
+        }, "readflow-resume-folder").start();
     }
     private String report() {
         StringBuilder b = new StringBuilder(enabled ? "실행 중" : "정지 / 대기");
@@ -142,7 +191,7 @@ public final class Workers {
         String recovery = recoverQueue ? "window.hitelWorkerQueue.recover(" + new JSONArray(java.util.Arrays.asList(pool.activeIds())) + ");" : "";
         recoverQueue = false;
         try {
-            w.evaluateJavascript(script + ";" + recovery + "window.hitelWorkerQueue.start();JSON.stringify(window.hitelWorkerQueue.take("+count+"))", raw -> {
+            w.evaluateJavascript(script + ";" + recovery + "window.hitelWorkerQueue.start("+JSONObject.quote(resumeAfter)+");JSON.stringify(window.hitelWorkerQueue.take("+count+"))", raw -> {
                 if (serial != handshakeSerial) return;
                 handshake = false;
                 try {
