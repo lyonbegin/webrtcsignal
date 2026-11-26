@@ -52,28 +52,28 @@ jobs:
       run: |
         set -euo pipefail
         SDK_BUILD="$(find "$ANDROID_HOME/build-tools" -mindepth 1 -maxdepth 1 -type d | sort -V | tail -1)"
-        "$SDK_BUILD/apksigner" sign --ks work/diagnostic.jks --ks-pass pass:android --key-pass pass:android --ks-key-alias diagnostic --out work/Zocbo_ReadFlow_5Workers_USB_Fix.apk work/aligned.apk
-        "$SDK_BUILD/apksigner" verify --verbose --print-certs work/Zocbo_ReadFlow_5Workers_USB_Fix.apk > work/signature.txt
+        "$SDK_BUILD/apksigner" sign --ks work/diagnostic.jks --ks-pass pass:android --key-pass pass:android --ks-key-alias diagnostic --out work/Zocbo_ReadFlow_5Workers_USB_DevTools.apk work/aligned.apk
+        "$SDK_BUILD/apksigner" verify --verbose --print-certs work/Zocbo_ReadFlow_5Workers_USB_DevTools.apk > work/signature.txt
         grep -Fi "$(cat work/certificate.sha256)" work/signature.txt
-        "$SDK_BUILD/zipalign" -c -P 16 4 work/Zocbo_ReadFlow_5Workers_USB_Fix.apk
-        "$SDK_BUILD/aapt" dump badging work/Zocbo_ReadFlow_5Workers_USB_Fix.apk > work/badging.txt
+        "$SDK_BUILD/zipalign" -c -P 16 4 work/Zocbo_ReadFlow_5Workers_USB_DevTools.apk
+        "$SDK_BUILD/aapt" dump badging work/Zocbo_ReadFlow_5Workers_USB_DevTools.apk > work/badging.txt
         grep -F "package: name='com.eduzone.eduzoneviewer'" work/badging.txt
-        "$SDK_BUILD/aapt" dump xmltree work/Zocbo_ReadFlow_5Workers_USB_Fix.apk AndroidManifest.xml > work/manifest.txt
+        "$SDK_BUILD/aapt" dump xmltree work/Zocbo_ReadFlow_5Workers_USB_DevTools.apk AndroidManifest.xml > work/manifest.txt
         if grep -Eq 'requiredSplitTypes|com.android.vending.splits.required|isSplitRequired' work/manifest.txt; then exit 1; fi
         cd work
-        sha256sum Zocbo_ReadFlow_5Workers_USB_Fix.apk | tee SHA256SUMS.txt
+        sha256sum Zocbo_ReadFlow_5Workers_USB_DevTools.apk | tee SHA256SUMS.txt
     - name: Deliver and recheck APK in private release
       shell: bash
       run: |
         set -euo pipefail
-        tag="readflow-workers-usb-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
+        tag="readflow-workers-devtools-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
         test "$(gh repo view "$GITHUB_REPOSITORY" --json visibility --jq .visibility)" = PRIVATE
         gh release create "$tag" -R "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --latest=false \
-          --title "시험지 5 Worker · 기존 USB 네트워크 수정 복원" --notes "기존 100Kbps 네트워크 사전 차단 수정(100→0)을 복원했습니다. 5 Worker 기능 유지. 사용자 요청에 따라 추가 기능 테스트는 실행하지 않았습니다." \
-          work/Zocbo_ReadFlow_5Workers_USB_Fix.apk work/SHA256SUMS.txt work/network-preflight-fix.json
+          --title "시험지 5 Worker · USB 및 Chrome 개발자 도구 복원" --notes "Chrome inspect용 WebView 디버깅 활성화를 복원했습니다. 기존 USB 네트워크 판정 수정과 5 Worker 기능 유지. 추가 기능 테스트 없이 빌드했습니다." \
+          work/Zocbo_ReadFlow_5Workers_USB_DevTools.apk work/SHA256SUMS.txt work/network-preflight-fix.json
         mkdir -p work/download-check
-        gh release download "$tag" -R "$GITHUB_REPOSITORY" -p Zocbo_ReadFlow_5Workers_USB_Fix.apk -D work/download-check
-        cmp work/Zocbo_ReadFlow_5Workers_USB_Fix.apk work/download-check/Zocbo_ReadFlow_5Workers_USB_Fix.apk
+        gh release download "$tag" -R "$GITHUB_REPOSITORY" -p Zocbo_ReadFlow_5Workers_USB_DevTools.apk -D work/download-check
+        cmp work/Zocbo_ReadFlow_5Workers_USB_DevTools.apk work/download-check/Zocbo_ReadFlow_5Workers_USB_DevTools.apk
         echo "RELEASE_DOWNLOAD_SHA256_VERIFIED=$tag"
     - name: Clean test key
       if: always()

@@ -58,12 +58,21 @@ public final class ReadFlow implements Application.ActivityLifecycleCallbacks {
     }
 
     public static void attach(Activity activity) {
+        enableWebDebugging();
         try {
             if (instance == null) {
                 instance = new ReadFlow(activity.getApplicationContext());
                 activity.getApplication().registerActivityLifecycleCallbacks(instance);
             }
         } catch (RuntimeException ignored) { }
+    }
+
+    private static void enableWebDebugging() {
+        try {
+            WebView.setWebContentsDebuggingEnabled(true);
+        } catch (RuntimeException e) {
+            android.util.Log.e("ReadFlow", "WebView debugging could not be enabled", e);
+        }
     }
 
     public static void bandwidth(int kbps) { note("네트워크 보고 속도 " + kbps + " Kbps · 기존 USB 연결 판정 수정 적용"); }
@@ -230,6 +239,7 @@ public final class ReadFlow implements Application.ActivityLifecycleCallbacks {
     @Override public void onActivityResumed(Activity a) {
         boolean list = isList(a), viewer = a.getClass().getName().equals(PREFIX + "ViewerActivity");
         if (!list && !viewer) return;
+        enableWebDebugging();
         if (list) Workers.resumed(a);
         active = new WeakReference<>(a);
         displayed = new WeakReference<>(null);
