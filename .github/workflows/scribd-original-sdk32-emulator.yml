@@ -77,8 +77,19 @@ jobs:
             adb shell dumpsys activity activities | grep -E 'mResumedActivity|topResumedActivity' | tee evidence/activity.txt
             adb exec-out screencap -p > evidence/prelogin.png
             echo STOCK_INSTALL_AND_LAUNCH_CHECKED | tee evidence/status.txt
+      - name: Publish text evidence to job summary even when artifact quota is full
+        if: always()
+        shell: bash
+        run: |
+          for f in evidence/status.txt evidence/hash.txt evidence/api.txt evidence/abi.txt evidence/native-bridge.txt evidence/install.txt evidence/package.txt evidence/pid.txt evidence/activity.txt; do
+            if [[ -f "$f" ]]; then
+              printf '\n### %s\n\n' "$f" >> "$GITHUB_STEP_SUMMARY"
+              sed 's/^/    /' "$f" >> "$GITHUB_STEP_SUMMARY"
+            fi
+          done
       - uses: actions/upload-artifact@v4
         if: always()
+        continue-on-error: true
         with:
           name: scribd-sdk32-prelogin-evidence
           path: evidence/
