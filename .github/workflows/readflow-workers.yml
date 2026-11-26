@@ -1,13 +1,16 @@
-name: ReadFlow five-worker build
+name: ReadFlow five native workers
 'on':
   push:
-    branches: [build/readflow-five-workers-20261126]
-    paths: ['android/readflow/**', '.github/workflows/readflow-workers.yml']
+    branches:
+    - build/readflow-five-workers-20261126
+    paths:
+    - android/readflow/**
+    - .github/workflows/readflow-workers.yml
   workflow_dispatch: {}
 permissions:
   contents: write
 jobs:
-  inspect:
+  build:
     runs-on: ubuntu-22.04
     timeout-minutes: 20
     env:
@@ -16,33 +19,65 @@ jobs:
     - uses: actions/checkout@v4
       with:
         persist-credentials: false
-    - uses: actions/checkout@v4
+    - name: Get pinned original input downloader
+      uses: actions/checkout@v4
       with:
         repository: lyonbegin/hitel-room
         ref: d7cc8f4d265228f6614b7ed0ff49b7e00ab4ce9e
         path: upstream
         persist-credentials: false
-    - run: sudo apt-get update -qq && sudo apt-get install -y -qq libsmali-java libantlr3-runtime-java
-    - name: Extract exact original DEX for worker integration
+    - name: Install DEX assembly tools
+      run: sudo apt-get update -qq && sudo apt-get install -y -qq libsmali-java libantlr3-runtime-java
+    - name: Verify concurrency, storage and real IndexedDB producer
+      run: bash android/readflow/qa/run_tests.sh
+    - name: Build ReadFlow with five native consumers
+      run: bash android/readflow/build_readflow.sh
+    - name: Restore existing dedicated private test signing key
+      shell: bash
       run: |
-        sed '/python3 "$scripts\/patch_observers.py"/,$d' android/readflow/build_readflow.sh > /tmp/inspect.sh
-        bash /tmp/inspect.sh
-        mkdir -p work/evidence
-        tar -czf work/evidence/smali.tar.gz -C work/decoded smali
-        cp work/universal.apk work/evidence/original.apk
-    - name: Read exact request contract
+        set -euo pipefail
+        umask 077
+        mkdir -p work
+        KEY_TAG=zocbo-r7-private-test-signing-key-v1
+        if gh release view "$KEY_TAG" -R "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+          gh release download "$KEY_TAG" -R "$GITHUB_REPOSITORY" -p diagnostic.jks -D work
+          gh release download "$KEY_TAG" -R "$GITHUB_REPOSITORY" -p certificate.sha256 -D work
+        else
+          echo "Existing private test signing key unavailable; refusing to create a replacement" >&2
+          exit 1
+        fi
+        ACTUAL="$(keytool -exportcert -keystore work/diagnostic.jks -alias diagnostic -storepass android | sha256sum | cut -d' ' -f1)"
+        test "$ACTUAL" = "$(cat work/certificate.sha256)"
+        echo "FIXED_TEST_CERTIFICATE_SHA256=$ACTUAL"
+    - name: Sign and verify APK
+      shell: bash
       run: |
-        python3 - <<'PY'
-        import pathlib, gzip, base64, json
-        root=pathlib.Path('work/decoded/smali')
-        picked={}
-        names={'y3/V0.smali','y3/Y0.smali','v3/n.smali','v3/P.smali','i3/z0.smali','com/eduzone/eduzoneviewer/modules/HeaderInterceptor.smali','f3/a.smali','com/eduzone/eduzoneviewer/repository/E.smali','k1/c.smali'}
-        for p in root.rglob('*.smali'):
-            s=p.read_text()
-            if str(p.relative_to(root)) in names or 'Ly3/V0;-><init>' in s or 'Lv3/P;->x()' in s or 'https://m.zocbo.com/_AppApi/' in s or ('Lretrofit2/http/' in s and ('pdf' in s.lower() or 'expapr' in s.lower())):
-                picked[str(p.relative_to(root))]=s
-        data=base64.b64encode(gzip.compress(json.dumps(picked).encode())).decode()
-        print('CONTRACT_START')
-        for i in range(0,len(data),2000): print('CONTRACT_DATA '+data[i:i+2000])
-        print('CONTRACT_END',len(picked))
-        PY
+        set -euo pipefail
+        SDK_BUILD="$(find "$ANDROID_HOME/build-tools" -mindepth 1 -maxdepth 1 -type d | sort -V | tail -1)"
+        "$SDK_BUILD/apksigner" sign --ks work/diagnostic.jks --ks-pass pass:android --key-pass pass:android --ks-key-alias diagnostic --out work/Zocbo_ReadFlow_5Workers.apk work/aligned.apk
+        "$SDK_BUILD/apksigner" verify --verbose --print-certs work/Zocbo_ReadFlow_5Workers.apk > work/signature.txt
+        grep -Fi "$(cat work/certificate.sha256)" work/signature.txt
+        "$SDK_BUILD/zipalign" -c -P 16 4 work/Zocbo_ReadFlow_5Workers.apk
+        "$SDK_BUILD/aapt" dump badging work/Zocbo_ReadFlow_5Workers.apk > work/badging.txt
+        grep -F "package: name='com.eduzone.eduzoneviewer'" work/badging.txt
+        "$SDK_BUILD/aapt" dump xmltree work/Zocbo_ReadFlow_5Workers.apk AndroidManifest.xml > work/manifest.txt
+        if grep -Eq 'requiredSplitTypes|com.android.vending.splits.required|isSplitRequired' work/manifest.txt; then exit 1; fi
+        cd work
+        sha256sum Zocbo_ReadFlow_5Workers.apk | tee SHA256SUMS.txt
+    - name: Deliver and recheck APK in private release
+      shell: bash
+      run: |
+        set -euo pipefail
+        tag="readflow-workers-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
+        test "$(gh repo view "$GITHUB_REPOSITORY" --json visibility --jq .visibility)" = PRIVATE
+        gh release create "$tag" -R "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --latest=false \
+          --title "시험지 5 Worker 병렬 처리 APK" --notes "4.3.11(2). 기존 IndexedDB 목록 큐에서 빈 네이티브 Worker가 가져가 최대 5개 동시 요청 및 PDF/JSON 저장. 앱의 5 Worker 버튼에서 명시적으로 시작. 로그인 실서버 실기기 검증은 별도." \
+          work/Zocbo_ReadFlow_5Workers.apk work/SHA256SUMS.txt work/qa/QA.txt
+        mkdir -p work/download-check
+        gh release download "$tag" -R "$GITHUB_REPOSITORY" -p Zocbo_ReadFlow_5Workers.apk -D work/download-check
+        cmp work/Zocbo_ReadFlow_5Workers.apk work/download-check/Zocbo_ReadFlow_5Workers.apk
+        echo "RELEASE_DOWNLOAD_SHA256_VERIFIED=$tag"
+    - name: Clean test key
+      if: always()
+      run: rm -f work/diagnostic.jks
+

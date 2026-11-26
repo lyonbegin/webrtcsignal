@@ -23,3 +23,4 @@
     return JSON.stringify({list:true, event:window[channel].event, kind:remaining?'잔여':used?'사용':'',
         count:remaining ? Number(remaining[1]) : used ? Number(used[1]) : -1, status:status});
 })()
+

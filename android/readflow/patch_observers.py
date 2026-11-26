@@ -39,3 +39,4 @@ method('I/o','invoke(Ljava/lang/Object;)Ljava/lang/Object;', [
     (registers, 'invoke-static/range {p0 .. p1}, '+helper+'failed(Ljava/lang/Object;Ljava/lang/Object;)V')])
 print('verified passive hooks:', len(edits), flush=True)
 assert len(edits)==7
+

@@ -14,3 +14,6 @@ with ZipFile('work/universal.apk') as original, ZipFile('work/unsigned.apk','w')
     assert b'Lcom/hitel/readflow/ReadFlow;' in helper
     out.writestr(f'classes{max(dex)+1}.dex',helper,compress_type=ZIP_STORED)
     out.write('android/readflow/src/hitel_readflow_probe.js','assets/hitel_readflow_probe.js')
+
+
+    out.write('android/readflow/src/hitel_worker_queue.js','assets/hitel_worker_queue.js')

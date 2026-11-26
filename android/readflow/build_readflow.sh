@@ -15,8 +15,15 @@ java -jar work/APKEditor.jar m -i work/source/jokbo.xapk -o work/universal.apk
 unzip -p work/universal.apk classes.dex > work/original.dex
 java -cp '/usr/share/java/*' org.jf.baksmali.Main disassemble --api 23 -o work/decoded/smali work/original.dex
 python3 "$scripts/patch_observers.py" work/decoded
+python3 "$scripts/patch_workers.py" work/decoded
+for dex_number in 2 3; do
+    unzip -p work/universal.apk "classes${dex_number}.dex" > "work/original${dex_number}.dex"
+    java -cp '/usr/share/java/*' org.jf.baksmali.Main disassemble --api 23 -o "work/reflection/smali${dex_number}" "work/original${dex_number}.dex"
+done
+python3 "$scripts/qa/verify_dex_contract.py"
 java -cp '/usr/share/java/*' org.jf.smali.Main assemble --api 23 -o work/observed.dex work/decoded/smali
-javac -source 8 -target 8 -Xlint:-options -cp "$android_jar" -d work/classes "$scripts/src/ReadFlow.java"
+javac -source 8 -target 8 -Xlint:-options -cp "$android_jar" -d work/classes "$scripts"/src/*.java
 "$sdk/d8" --min-api 23 --lib "$android_jar" --output work/helper-dex $(find work/classes -name '*.class')
 python3 "$scripts/package_readflow.py"
 "$sdk/zipalign" -P 16 -f 4 work/unsigned.apk work/aligned.apk
+

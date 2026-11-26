@@ -228,6 +228,7 @@ public final class ReadFlow implements Application.ActivityLifecycleCallbacks {
     @Override public void onActivityResumed(Activity a) {
         boolean list = isList(a), viewer = a.getClass().getName().equals(PREFIX + "ViewerActivity");
         if (!list && !viewer) return;
+        if (list) Workers.resumed(a);
         active = new WeakReference<>(a);
         displayed = new WeakReference<>(null);
         generation++; samplePending = false;
@@ -242,6 +243,7 @@ public final class ReadFlow implements Application.ActivityLifecycleCallbacks {
         }
     }
     @Override public void onActivityPaused(Activity a) {
+        Workers.paused(a);
         if (active.get() == a) {
             active.clear();
             displayed.clear();
@@ -254,3 +256,4 @@ public final class ReadFlow implements Application.ActivityLifecycleCallbacks {
     @Override public void onActivitySaveInstanceState(Activity a, Bundle out) {}
     @Override public void onActivityDestroyed(Activity a) {}
 }
+
