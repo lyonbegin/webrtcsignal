@@ -28,6 +28,9 @@ public final class Workers {
     private int succeeded, failed;
     private String queueInfo = "목록 시작을 눌러 주십시오.", lastError = "";
     private long handshakeAt;
+    private boolean scanning;
+    private String restoreGeneration = "", resumeInfo = "", firstJob = "";
+    private java.util.ArrayList<String> savedIds = new java.util.ArrayList<>();
     private Workers(Context context) throws IOException {
         app = context.getApplicationContext();
         File base = app.getExternalFilesDir(Environment.DIRECTORY_DOCUMENTS);
@@ -79,7 +82,8 @@ public final class Workers {
             if (find(a.findViewById(android.R.id.content)) == null) {
                 queueInfo = "기출 목록 화면에서 시작해 주십시오."; render(); return;
             }
-            enabled = true; lastError = ""; screen(a, true); log("START", "", ""); render();
+            if (enabled) return;
+            startWithExistingFiles(a);
         });
         Button stop = new Button(a); stop.setText("일시정지 · 진행 중인 작업은 완료"); body.addView(stop);
         stop.setOnClickListener(v -> { enabled = false; screen(a, false); log("PAUSE", "", ""); render(); });
@@ -90,10 +94,52 @@ public final class Workers {
             }).show();
         render();
     }
+    private void startWithExistingFiles(Activity a) {
+        enabled = true; scanning = true; lastError = ""; firstJob = "";
+        handshake = false; handshakeSerial++; recoverQueue = true;
+        final String generation = java.util.UUID.randomUUID().toString();
+        restoreGeneration = generation;
+        resumeInfo = "기존 완료 파일 검사 중";
+        screen(a, true); log("START", "", ""); render();
+        new Thread(() -> {
+            try {
+                java.util.ArrayList<String> ids = new java.util.ArrayList<>();
+                String latest = ""; long latestAt = -1;
+                File[] dirs = folder.listFiles();
+                if (dirs == null) throw new IOException("SAVED_DIRECTORY_READ_FAILED");
+                for (File dir : dirs) {
+                    if (!dir.isDirectory()) continue;
+                    String id = dir.getName();
+                    long at = PaperJob.completedAt(dir, id);
+                    if (at < 0) continue;
+                    ids.add(id);
+                    if (at > latestAt || (at == latestAt && id.compareTo(latest) > 0)) { latestAt = at; latest = id; }
+                }
+                final String newest = latest;
+                main.post(() -> {
+                    if (!generation.equals(restoreGeneration)) return;
+                    savedIds = ids; scanning = false;
+                    resumeInfo = "기존 완료 " + ids.size() + " · 최근 저장 " + (newest.isEmpty() ? "-" : newest);
+                    log("RESUME_SCAN", newest, "verified=" + ids.size());
+                    render();
+                });
+            } catch (Exception e) {
+                main.post(() -> {
+                    if (!generation.equals(restoreGeneration)) return;
+                    scanning = false; enabled = false; lastError = OriginalApi.reason(e);
+                    resumeInfo = "기존 완료 파일 검사 실패";
+                    Activity current = activity.get(); if (current != null) screen(current, false);
+                    render();
+                });
+            }
+        }, "readflow-resume-scan").start();
+    }
     private String report() {
         StringBuilder b = new StringBuilder(enabled ? "실행 중" : "정지 / 대기");
         b.append(" · 처리 중 ").append(5-pool.available()).append("/5\n성공 ").append(succeeded)
             .append(" · 실패 ").append(failed).append('\n').append(queueInfo).append('\n');
+        if (!resumeInfo.isEmpty()) b.append(resumeInfo).append('\n');
+        if (!firstJob.isEmpty()) b.append("재개 시작 시험번호 ").append(firstJob).append('\n');
         for (int i=0;i<5;i++) b.append("Worker ").append(i+1).append(": ").append(states[i]).append('\n');
         return b.append(OriginalApi.status()).append('\n').append(lastError).append("\n저장: ").append(folder).toString();
     }
@@ -121,7 +167,7 @@ public final class Workers {
         @Override public void run() {
             try {
                 Activity a = activity.get();
-                if (enabled && a != null && !a.isFinishing() && !a.isDestroyed()) {
+                if (enabled && !scanning && a != null && !a.isFinishing() && !a.isDestroyed()) {
                     WebView w = find(a.findViewById(android.R.id.content));
                     if (w == null) queueInfo = "기출 목록 화면 복귀 대기";
                     else if (!handshake) pull(w);
@@ -139,18 +185,35 @@ public final class Workers {
         handshake = true; handshakeAt = SystemClock.elapsedRealtime();
         int count = pool.available();
         final long serial = ++handshakeSerial;
-        String recovery = recoverQueue ? "window.hitelWorkerQueue.recover(" + new JSONArray(java.util.Arrays.asList(pool.activeIds())) + ");" : "";
-        recoverQueue = false;
+        String recovery = recoverQueue ? new JSONArray(java.util.Arrays.asList(pool.activeIds())).toString() : "null";
         try {
-            w.evaluateJavascript(script + ";" + recovery + "window.hitelWorkerQueue.start();JSON.stringify(window.hitelWorkerQueue.take("+count+"))", raw -> {
+            w.evaluateJavascript(script + ";JSON.stringify(window.hitelWorkerQueue.next(" + JSONObject.quote(restoreGeneration) + "," + count + "," + recovery + "))", raw -> {
                 if (serial != handshakeSerial) return;
                 handshake = false;
                 try {
                     Object value = new JSONTokener(raw).nextValue();
                     if (!(value instanceof String)) throw new IOException("QUEUE_RESPONSE_INVALID");
-                    JSONObject batch = new JSONObject((String)value), status = batch.getJSONObject("status");
+                    JSONObject batch = new JSONObject((String)value);
+                    if (batch.has("restore")) {
+                        if (!enabled) return;
+                        int from = batch.getInt("restore");
+                        if (from < 0 || from > savedIds.size()) throw new IOException("RESUME_OFFSET_INVALID");
+                        int to = Math.min(from + 4000, savedIds.size());
+                        JSONArray ids = new JSONArray();
+                        for (int i = from; i < to; i++) ids.put(savedIds.get(i));
+                        handshake = true; handshakeAt = SystemClock.elapsedRealtime();
+                        w.evaluateJavascript("window.hitelWorkerQueue.restoreChunk(" + JSONObject.quote(restoreGeneration) + "," + from + "," + ids + "," + (to == savedIds.size()) + ")", result -> {
+                            if (serial != handshakeSerial) return;
+                            handshake = false;
+                            if (!"true".equals(result)) { enabled = false; recoverQueue = true; lastError = "기존 완료 정보 복원 실패"; }
+                            render();
+                        });
+                        return;
+                    }
+                    recoverQueue = false;
+                    JSONObject status = batch.getJSONObject("status");
                     queueInfo = "목록 " + status.optInt("seen") + " · 대기 " + status.optInt("buffered")
-                        + " · 읽은 페이지 " + status.optInt("scanned");
+                        + " · 읽은 페이지 " + status.optInt("scanned") + " · 기존 완료 건너뜀 " + status.optInt("skipped");
                     String error = status.optString("error");
                     if (!error.isEmpty()) { enabled = false; lastError = error; }
                     JSONArray jobs = batch.getJSONArray("jobs");
@@ -204,6 +267,7 @@ public final class Workers {
             });
         });
         if (!accepted) js(web, "window.hitelWorkerQueue&&window.hitelWorkerQueue.release("+JSONObject.quote(token)+")");
+        else if (firstJob.isEmpty()) { firstJob = id; log("RESUME_FIRST", id, ""); }
     }
     private synchronized void log(String event, String id, String detail) {
         try {

@@ -58,6 +58,24 @@ public final class PaperJob {
             .put("questionCount", rows.length()).put("savedAt", System.currentTimeMillis()).toString());
         return (url.isEmpty() ? "JSON_SAVED" : "PDF_AND_JSON_SAVED") + " · 문항 " + rows.length();
     }
+    // Read-only verification of an existing committed output; never modifies a file.
+    static long completedAt(File folder, String id) {
+        if (!id.matches("[1-9][0-9]{0,9}") || Long.parseLong(id) > Integer.MAX_VALUE) return -1;
+        File marker = new File(folder, "complete.json");
+        if (!marker.isFile()) return -1;
+        try {
+            JSONObject done = new JSONObject(read(marker));
+            File json = new File(folder, id + ".json");
+            File questions = new File(folder, id + ".questions.json");
+            File pdf = new File(folder, id + ".pdf");
+            if (!id.equals(done.optString("examNo")) || !json.isFile() || !questions.isFile()
+                || json.length() != done.getLong("jsonBytes")
+                || questions.length() != done.getLong("questionBytes")
+                || (done.optBoolean("pdf") && (!pdf.isFile() || pdf.length() != done.getLong("pdfBytes") || !validPdf(pdf)))) return -1;
+            return Math.max(0, done.optLong("savedAt", marker.lastModified()));
+        } catch (Exception e) { return -1; }
+    }
+
     static boolean validPdf(File file) throws IOException {
         if (file.length() < 5) return false;
         try (InputStream in = new FileInputStream(file)) {

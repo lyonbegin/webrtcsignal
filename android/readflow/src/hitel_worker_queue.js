@@ -1,7 +1,8 @@
 (function () {
     'use strict';
-    if (window.hitelWorkerQueue && window.hitelWorkerQueue.version === 1) return 'ready';
-    const ready = [], leased = new Map(), seen = new Set();
+    if (window.hitelWorkerQueue && window.hitelWorkerQueue.version === 2) return 'ready';
+    const ready = [], leased = new Map(), seen = new Set(), saved = new Set();
+    let restoreGeneration = '', restoreOffset = 0, restored = false, skipped = 0;
     let db = null, key, pageRows = [], position = 0, filling = false;
     let started = false, ended = false, error = '', scanned = 0, completed = 0, failed = 0;
     let epoch = String(Date.now()) + '-' + Math.random().toString(16).slice(2), seq = 0;
@@ -31,6 +32,7 @@
         const id = String(typeof row === 'object' && row !== null ? (row.expapr_no || row.examNo || '') : row);
         if (!/^[1-9][0-9]{0,9}$/.test(id) || Number(id) > 2147483647 || seen.has(id)) return false;
         seen.add(id);
+        if (saved.has(id)) { skipped++; return false; }
         ready.push({id: id, title: String(row.expapr_title || row.title || id), token: epoch + ':' + (++seq)});
         return true;
     }
@@ -56,7 +58,32 @@
         finally { filling = false; }
     }
     const api = {
-        version: 1,
+        version: 2,
+        restoreState(generation) {
+            if (restoreGeneration !== generation) {
+                restoreGeneration = generation; restoreOffset = 0; restored = false; saved.clear();
+            }
+            return restored ? -1 : restoreOffset;
+        },
+        restoreChunk(generation, offset, ids, last) {
+            if (generation !== restoreGeneration || restored || offset !== restoreOffset) return false;
+            ids.forEach(id => saved.add(String(id)));
+            restoreOffset += ids.length;
+            if (last) {
+                for (let i = ready.length - 1; i >= 0; i--) {
+                    if (saved.has(ready[i].id)) { ready.splice(i, 1); skipped++; }
+                }
+                restored = true;
+            }
+            return true;
+        },
+        next(generation, count, activeIds) {
+            const offset = this.restoreState(generation);
+            if (offset >= 0) return {restore: offset};
+            if (activeIds !== null) this.recover(activeIds);
+            this.start();
+            return this.take(count);
+        },
         start() { started = true; fill(); return this.status(); },
         push(rows) { rows.forEach(enqueue); return this.status(); },
         take(count) {
@@ -80,7 +107,7 @@
         },
         status() {
             return {epoch: epoch, started: started, buffered: ready.length, leased: leased.size,
-                scanned: scanned, seen: seen.size, completed: completed, failed: failed,
+                scanned: scanned, seen: seen.size, completed: completed, failed: failed, skipped: skipped,
                 done: ended && !ready.length && !leased.size, sourceDone: ended, error: error};
         }
     };
