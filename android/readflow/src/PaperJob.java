@@ -71,7 +71,7 @@ public final class PaperJob {
             if (!id.equals(done.optString("examNo")) || !json.isFile() || !questions.isFile()
                 || json.length() != done.getLong("jsonBytes")
                 || questions.length() != done.getLong("questionBytes")
-                || (done.optBoolean("pdf") && (!pdf.isFile() || pdf.length() != done.getLong("pdfBytes") || !validPdf(pdf)))) return -1;
+                || (done.optBoolean("pdf") && (!pdf.isFile() || pdf.length() != done.getLong("pdfBytes")))) return -1;
             return Math.max(0, done.optLong("savedAt", marker.lastModified()));
         } catch (Exception e) { return -1; }
     }

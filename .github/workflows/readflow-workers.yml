@@ -54,28 +54,28 @@ jobs:
       run: |
         set -euo pipefail
         SDK_BUILD="$(find "$ANDROID_HOME/build-tools" -mindepth 1 -maxdepth 1 -type d | sort -V | tail -1)"
-        "$SDK_BUILD/apksigner" sign --ks work/diagnostic.jks --ks-pass pass:android --key-pass pass:android --ks-key-alias diagnostic --out work/Zocbo_ReadFlow_5Workers_USB_DevTools_Resume.apk work/aligned.apk
-        "$SDK_BUILD/apksigner" verify --verbose --print-certs work/Zocbo_ReadFlow_5Workers_USB_DevTools_Resume.apk > work/signature.txt
+        "$SDK_BUILD/apksigner" sign --ks work/diagnostic.jks --ks-pass pass:android --key-pass pass:android --ks-key-alias diagnostic --out work/Zocbo_ReadFlow_5Workers_USB_DevTools_ResumeFix.apk work/aligned.apk
+        "$SDK_BUILD/apksigner" verify --verbose --print-certs work/Zocbo_ReadFlow_5Workers_USB_DevTools_ResumeFix.apk > work/signature.txt
         grep -Fi "$(cat work/certificate.sha256)" work/signature.txt
-        "$SDK_BUILD/zipalign" -c -P 16 4 work/Zocbo_ReadFlow_5Workers_USB_DevTools_Resume.apk
-        "$SDK_BUILD/aapt" dump badging work/Zocbo_ReadFlow_5Workers_USB_DevTools_Resume.apk > work/badging.txt
+        "$SDK_BUILD/zipalign" -c -P 16 4 work/Zocbo_ReadFlow_5Workers_USB_DevTools_ResumeFix.apk
+        "$SDK_BUILD/aapt" dump badging work/Zocbo_ReadFlow_5Workers_USB_DevTools_ResumeFix.apk > work/badging.txt
         grep -F "package: name='com.eduzone.eduzoneviewer'" work/badging.txt
-        "$SDK_BUILD/aapt" dump xmltree work/Zocbo_ReadFlow_5Workers_USB_DevTools_Resume.apk AndroidManifest.xml > work/manifest.txt
+        "$SDK_BUILD/aapt" dump xmltree work/Zocbo_ReadFlow_5Workers_USB_DevTools_ResumeFix.apk AndroidManifest.xml > work/manifest.txt
         if grep -Eq 'requiredSplitTypes|com.android.vending.splits.required|isSplitRequired' work/manifest.txt; then exit 1; fi
         cd work
-        sha256sum Zocbo_ReadFlow_5Workers_USB_DevTools_Resume.apk | tee SHA256SUMS.txt
+        sha256sum Zocbo_ReadFlow_5Workers_USB_DevTools_ResumeFix.apk | tee SHA256SUMS.txt
     - name: Deliver and recheck APK in private release
       shell: bash
       run: |
         set -euo pipefail
-        tag="readflow-workers-resume-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
+        tag="readflow-workers-resumefix-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
         test "$(gh repo view "$GITHUB_REPOSITORY" --json visibility --jq .visibility)" = PRIVATE
         gh release create "$tag" -R "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --latest=false \
-          --title "시험지 5 Worker · 기존 저장 파일 기반 재개" --notes "기존 complete.json을 검증하여 완료 시험지를 큐 배정 전에 제외하고 재개 시작 시험번호를 표시합니다. USB, DevTools 및 기존 전용 서명 유지." \
-          work/Zocbo_ReadFlow_5Workers_USB_DevTools_Resume.apk work/SHA256SUMS.txt work/network-preflight-fix.json
+          --title "시험지 5 Worker · 기존 저장 파일 기반 재개" --notes "전체 저장 폴더 사전 검사 제거. 목록 후보별 소규모 파일 확인으로 완료 시험지 제외, 검사 진행률 및 재개 시작 번호 표시. USB, DevTools 및 기존 전용 서명 유지." \
+          work/Zocbo_ReadFlow_5Workers_USB_DevTools_ResumeFix.apk work/SHA256SUMS.txt work/network-preflight-fix.json
         mkdir -p work/download-check
-        gh release download "$tag" -R "$GITHUB_REPOSITORY" -p Zocbo_ReadFlow_5Workers_USB_DevTools_Resume.apk -D work/download-check
-        cmp work/Zocbo_ReadFlow_5Workers_USB_DevTools_Resume.apk work/download-check/Zocbo_ReadFlow_5Workers_USB_DevTools_Resume.apk
+        gh release download "$tag" -R "$GITHUB_REPOSITORY" -p Zocbo_ReadFlow_5Workers_USB_DevTools_ResumeFix.apk -D work/download-check
+        cmp work/Zocbo_ReadFlow_5Workers_USB_DevTools_ResumeFix.apk work/download-check/Zocbo_ReadFlow_5Workers_USB_DevTools_ResumeFix.apk
         echo "RELEASE_DOWNLOAD_SHA256_VERIFIED=$tag"
     - name: Clean test key
       if: always()
