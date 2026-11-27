@@ -229,8 +229,10 @@ jobs:
           fi
           BASH
           bash -n "$RUNNER_TEMP/scribd-install-sdk32.sh"
-      - name: Enable KVM
-        run: sudo chmod a+rw /dev/kvm
+      - name: Enable KVM and record available disk space
+        run: |
+          sudo chmod a+rw /dev/kvm
+          df -h "$HOME" "$RUNNER_TEMP" "$ANDROID_HOME" | tee evidence/disk-space.txt
       - name: Install supplied SDK32 test APK without further modification
         id: emulator
         env:
@@ -242,7 +244,7 @@ jobs:
           arch: x86_64
           profile: pixel_6
           ram-size: 4096M
-          disk-size: 8192M
+          disk-size: 4096M
           script: bash "$RUNNER_TEMP/scribd-install-sdk32.sh"
       - name: Report emulator result
         if: always()
@@ -272,7 +274,7 @@ jobs:
         if: always()
         shell: bash
         run: |
-          for f in evidence/status.txt evidence/source.txt evidence/release.txt evidence/hash.txt evidence/signature.txt evidence/badging.txt evidence/api.txt evidence/abi.txt evidence/native-bridge.txt evidence/install.txt evidence/package.txt evidence/pid.txt evidence/activity.txt evidence/login-status.txt evidence/login-ui.txt evidence/runtime-errors.txt evidence/milestones.jsonl; do
+          for f in evidence/disk-space.txt evidence/status.txt evidence/source.txt evidence/release.txt evidence/hash.txt evidence/signature.txt evidence/badging.txt evidence/api.txt evidence/abi.txt evidence/native-bridge.txt evidence/install.txt evidence/package.txt evidence/pid.txt evidence/activity.txt evidence/login-status.txt evidence/login-ui.txt evidence/runtime-errors.txt evidence/milestones.jsonl; do
             if [[ -f "$f" ]]; then
               printf '\n### %s\n\n' "$f" >> "$GITHUB_STEP_SUMMARY"
               sed 's/^/    /' "$f" >> "$GITHUB_STEP_SUMMARY"
