@@ -32,16 +32,18 @@ public final class LocalPdfs {
   public static synchronized void init(Application application) {
     if(app!=null)return;
     app=application.getApplicationContext();
+    OfflineReadQueue.init(app);
     log("INIT Scribd 16.24 local PDF build 1");
     application.registerActivityLifecycleCallbacks(new Application.ActivityLifecycleCallbacks(){
       public void onActivityCreated(Activity a,Bundle b){}
       public void onActivityStarted(Activity a){}
       public void onActivityResumed(Activity a){
+        OfflineReadQueue.onResumed(a);
         if(a.getClass().getName().startsWith("com.scribd.app.") &&
             !a.getClass().getName().contains("Splash"))
           a.getWindow().getDecorView().post(()->install(a));
       }
-      public void onActivityPaused(Activity a){}
+      public void onActivityPaused(Activity a){OfflineReadQueue.onPaused(a);}
       public void onActivityStopped(Activity a){}
       public void onActivitySaveInstanceState(Activity a,Bundle b){}
       public void onActivityDestroyed(Activity a){}
@@ -64,7 +66,7 @@ public final class LocalPdfs {
       local.setOnClickListener(v->a.startActivity(new Intent(a,LocalPdfActivity.class).putExtra("pick",true)));
       Button logs=new Button(a);logs.setText("로그");logs.setTextSize(12);logs.setOnClickListener(v->showLogs(a));
       Button progress=new Button(a);progress.setText("로컬");progress.setTextSize(12);
-      progress.setOnClickListener(v->showLocalProgress(a));
+      progress.setOnClickListener(v->OfflineReadQueue.show(a));
       bar.addView(progress);bar.addView(local);bar.addView(logs);
       int margin=Math.round(78*a.getResources().getDisplayMetrics().density);
       FrameLayout.LayoutParams params=new FrameLayout.LayoutParams(-2,-2,Gravity.BOTTOM|Gravity.END);
@@ -123,6 +125,12 @@ public final class LocalPdfs {
     final Source source;
     synchronized(SOURCES){source=SOURCES.remove(fragment);}
     if(source==null||app==null)return;
+    if(OfflineReadQueue.isEnabled()){
+      Activity reader=null;
+      try{reader=(Activity)fragment.getClass().getMethod("getActivity").invoke(fragment);}catch(Exception ignored){}
+      OfflineReadQueue.onLoaded(source.id,reader);
+      return; // Offline review never invokes the optional external PDF export.
+    }
     synchronized(ACTIVE){if(!ACTIVE.add(source.id))return;}
     Object isolated=null;
     try {
