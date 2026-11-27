@@ -1,0 +1,69 @@
+name: SDK32 fresh JADX popup audit
+on:
+  push:
+    branches: [analysis/scribd-sdk32-popup-recheck-20261127]
+    paths: ['.github/workflows/scribd-sdk32-popup-recheck.yml']
+permissions:
+  contents: read
+jobs:
+  audit:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Fetch and verify exact APK and JADX
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mkdir -p work
+          gh release download scribd-sdk32-user-test-input-20261127 -R "$GITHUB_REPOSITORY" -p Scribd_16.24_Local_PDF_Test.apk -D work
+          echo '1a9e0893ac5cc8af7cb91bf9c2e3852157421c9a8f4207e7d41ca2b14a889d43  work/Scribd_16.24_Local_PDF_Test.apk' | sha256sum -c
+          gh release download v1.5.3 -R skylot/jadx -p jadx-1.5.3.zip -D work
+          unzip -q work/jadx-1.5.3.zip -d work/jadx
+          chmod +x work/jadx/bin/jadx
+      - name: Fresh decompilation
+        env:
+          JAVA_OPTS: -Xmx10g
+        run: |
+          rc=0
+          work/jadx/bin/jadx -j 4 --no-inline-anonymous --no-inline-methods --show-bad-code -d work/decoded work/Scribd_16.24_Local_PDF_Test.apk > work/jadx.log 2>&1 || rc=$?
+          echo "JADX_EXIT=$rc"
+          tail -n 10 work/jadx.log
+          test -d work/decoded/sources
+          test -f work/decoded/resources/res/values/strings.xml
+      - name: Audit UI strings and source references
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          import xml.etree.ElementTree as ET
+          import re
+          root=Path('work/decoded')
+          strings=root/'resources/res/values/strings.xml'
+          public=root/'resources/res/values/public.xml'
+          ids={x.get('name'):x.get('id') for x in ET.parse(public).getroot() if x.get('type')=='string'}
+          targets=['no internet connection','unable to reach our server','please check your internet connection and try again','read now']
+          matches=[]
+          for node in ET.parse(strings).getroot():
+              val=''.join(node.itertext()).lower()
+              if any(t in val for t in targets):
+                  name=node.get('name')
+                  if name:
+                      matches.append((name,ids.get(name),val))
+          for name,rid,val in matches:
+              print('UI_RESOURCE',name,rid,val)
+          files=list((root/'sources').rglob('*.java'))
+          print('JAVA_FILE_COUNT',len(files))
+          for path in files:
+              if path.name in ['R.java','R$string.java']:continue
+              s=path.read_text(errors='replace')
+              for name,rid,val in matches:
+                  terms=[r'\b'+re.escape(name)+r'\b']
+                  if rid:terms += [r'\b'+str(int(rid,16))+r'\b',r'\b'+re.escape(rid)+r'\b']
+                  pattern=re.compile('|'.join(terms))
+                  for i,line in enumerate(s.splitlines(),1):
+                      if pattern.search(line):
+                          print('UI_REFERENCE',path.relative_to(root),i,line.strip()[:240])
+          PY
