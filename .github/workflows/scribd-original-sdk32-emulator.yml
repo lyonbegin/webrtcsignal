@@ -15,7 +15,45 @@ jobs:
       PKG: com.scribd.app.reader0.docs
       EXPECTED_SHA: 44069da1f308bdaa00edee7b031a1a8408dac02c281b36fe9d17e05ef4874909
     steps:
+      - name: Initialize milestone event emitter
+        shell: bash
+        env:
+          MILESTONE_WEBHOOK_URL: ${{ secrets.SCRIBD_MILESTONE_WEBHOOK_URL }}
+        run: |
+          mkdir -p evidence
+          cat > "$RUNNER_TEMP/scribd-milestone" <<'PY'
+          #!/usr/bin/env python3
+          import datetime, json, os, pathlib, sys, urllib.parse, urllib.request
+          milestone, status = sys.argv[1:3]
+          event = dict(milestone=milestone, status=status, repository=os.environ['GITHUB_REPOSITORY'],
+                       run_id=os.environ['GITHUB_RUN_ID'], attempt=os.environ['GITHUB_RUN_ATTEMPT'],
+                       commit=os.environ['GITHUB_SHA'], timestamp=datetime.datetime.now(datetime.timezone.utc).isoformat())
+          event['event_id'] = ':'.join((event['repository'], event['run_id'], event['attempt'], milestone, status))
+          event['run_url'] = 'https://github.com/' + event['repository'] + '/actions/runs/' + event['run_id']
+          line = json.dumps(event, ensure_ascii=False)
+          print('SCRIBD_MILESTONE ' + line, flush=True)
+          with open('evidence/milestones.jsonl', 'a') as out: out.write(line + '\n')
+          with open(os.environ['GITHUB_STEP_SUMMARY'], 'a') as out: out.write('\n- `' + milestone + '` — ' + status + '\n')
+          url = os.environ.get('MILESTONE_WEBHOOK_URL', '')
+          if not url:
+              print('MILESTONE_WEBHOOK_NOT_CONFIGURED', flush=True)
+              sys.exit(0)
+          if urllib.parse.urlsplit(url).scheme != 'https':
+              print('MILESTONE_WEBHOOK_REJECTED_NON_HTTPS', flush=True)
+              sys.exit(0)
+          try:
+              class NoRedirect(urllib.request.HTTPRedirectHandler):
+                  def redirect_request(self, req, fp, code, msg, headers, newurl): return None
+              request = urllib.request.Request(url, data=line.encode(), headers={'Content-Type':'application/json'}, method='POST')
+              with urllib.request.build_opener(NoRedirect).open(request, timeout=8) as response:
+                  print('MILESTONE_WEBHOOK_HTTP=' + str(response.status), flush=True)
+          except Exception as exc:
+              print('MILESTONE_WEBHOOK_DELIVERY_FAILED=' + type(exc).__name__, flush=True)
+          PY
+          chmod 700 "$RUNNER_TEMP/scribd-milestone"
+          "$RUNNER_TEMP/scribd-milestone" RUN_STARTED started
       - name: Locate unchanged private original
+        id: input
         shell: bash
         env:
           ORIGINAL_URL: ${{ secrets.SCRIBD_ORIGINAL_XAPK_URL }}
@@ -47,9 +85,21 @@ jobs:
                   print('ORIGINAL_SPLIT',n)
           assert list(dst.glob('*.apk'))
           PY
+      - name: Report input result
+        if: always()
+        env:
+          MILESTONE_WEBHOOK_URL: ${{ secrets.SCRIBD_MILESTONE_WEBHOOK_URL }}
+          INPUT_RESULT: ${{ steps.input.outcome }}
+        run: |
+          if [[ -x "$RUNNER_TEMP/scribd-milestone" ]]; then
+            "$RUNNER_TEMP/scribd-milestone" SOURCE_VALIDATION "$INPUT_RESULT"
+          fi
       - name: Enable KVM
         run: sudo chmod a+rw /dev/kvm
       - name: Install stock app without modification or resigning
+        id: emulator
+        env:
+          MILESTONE_WEBHOOK_URL: ${{ secrets.SCRIBD_MILESTONE_WEBHOOK_URL }}
         uses: reactivecircus/android-emulator-runner@v2
         with:
           api-level: 35
@@ -66,22 +116,34 @@ jobs:
             grep -Fx 35 evidence/api.txt
             grep -F arm64-v8a evidence/abi.txt
             grep -F libndk_translation.so evidence/native-bridge.txt
+            "$RUNNER_TEMP/scribd-milestone" EMULATOR_NATIVE_BRIDGE success
             adb install-multiple source/splits/*.apk | tee evidence/install.txt
             adb shell dumpsys package "$PKG" | grep -E 'versionCode=|versionName=|minSdk=|targetSdk=' | tee evidence/package.txt
             grep -F 'versionCode=6351801' evidence/package.txt
             grep -F 'versionName=16.24' evidence/package.txt
             grep -F 'minSdk=32' evidence/package.txt
+            "$RUNNER_TEMP/scribd-milestone" APK_INSTALLED success
             adb shell monkey -p "$PKG" -c android.intent.category.LAUNCHER 1
             sleep 20
             adb shell pidof "$PKG" | tee evidence/pid.txt
             adb shell dumpsys activity activities | grep -E 'mResumedActivity|topResumedActivity' | tee evidence/activity.txt
             adb exec-out screencap -p > evidence/prelogin.png
             echo STOCK_INSTALL_AND_LAUNCH_CHECKED | tee evidence/status.txt
+            "$RUNNER_TEMP/scribd-milestone" APP_LAUNCH_CHECKED success
+      - name: Report emulator result
+        if: always()
+        env:
+          MILESTONE_WEBHOOK_URL: ${{ secrets.SCRIBD_MILESTONE_WEBHOOK_URL }}
+          EMULATOR_RESULT: ${{ steps.emulator.outcome }}
+        run: |
+          if [[ -x "$RUNNER_TEMP/scribd-milestone" ]]; then
+            "$RUNNER_TEMP/scribd-milestone" EMULATOR_RESULT "$EMULATOR_RESULT"
+          fi
       - name: Publish text evidence to job summary even when artifact quota is full
         if: always()
         shell: bash
         run: |
-          for f in evidence/status.txt evidence/hash.txt evidence/api.txt evidence/abi.txt evidence/native-bridge.txt evidence/install.txt evidence/package.txt evidence/pid.txt evidence/activity.txt; do
+          for f in evidence/status.txt evidence/hash.txt evidence/api.txt evidence/abi.txt evidence/native-bridge.txt evidence/install.txt evidence/package.txt evidence/pid.txt evidence/activity.txt evidence/milestones.jsonl; do
             if [[ -f "$f" ]]; then
               printf '\n### %s\n\n' "$f" >> "$GITHUB_STEP_SUMMARY"
               sed 's/^/    /' "$f" >> "$GITHUB_STEP_SUMMARY"
@@ -94,3 +156,12 @@ jobs:
           name: scribd-sdk32-prelogin-evidence
           path: evidence/
           retention-days: 3
+      - name: Report final job status
+        if: always()
+        env:
+          MILESTONE_WEBHOOK_URL: ${{ secrets.SCRIBD_MILESTONE_WEBHOOK_URL }}
+          JOB_RESULT: ${{ job.status }}
+        run: |
+          if [[ -x "$RUNNER_TEMP/scribd-milestone" ]]; then
+            "$RUNNER_TEMP/scribd-milestone" RUN_FINISHED "$JOB_RESULT"
+          fi
