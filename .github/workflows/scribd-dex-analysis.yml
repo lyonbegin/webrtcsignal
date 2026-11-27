@@ -1,0 +1,65 @@
+name: Extract exact Scribd SDK32 DEX for button analysis
+on:
+  push:
+    branches: [analysis/scribd-sdk32-button-dex-20261127]
+    paths: ['.github/workflows/scribd-dex-analysis.yml']
+permissions:
+  contents: write
+jobs:
+  extract:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Obtain and verify supplied APK
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          test "$(gh repo view "$GITHUB_REPOSITORY" --json visibility --jq .visibility)" = PRIVATE
+          mkdir -p work
+          gh release download scribd-sdk32-user-test-input-20261127 -R "$GITHUB_REPOSITORY" -p Scribd_16.24_Local_PDF_Test.apk -D work
+          echo '1a9e0893ac5cc8af7cb91bf9c2e3852157421c9a8f4207e7d41ca2b14a889d43  work/Scribd_16.24_Local_PDF_Test.apk' | sha256sum -c
+      - name: Decode original DEX and resource references
+        env:
+          GH_TOKEN: ${{ github.token }}
+          JAVA_OPTS: -Xmx10g
+        run: |
+          gh release download v1.5.3 -R skylot/jadx -p jadx-1.5.3.zip -D work
+          unzip -q work/jadx-1.5.3.zip -d work/jadx
+          chmod +x work/jadx/bin/jadx
+          work/jadx/bin/jadx -j 4 --no-inline-anonymous --no-inline-methods --show-bad-code -d work/decoded work/Scribd_16.24_Local_PDF_Test.apk > work/jadx.log 2>&1 || true
+          test -d work/decoded/sources
+          test -f work/decoded/resources/res/values/strings.xml
+          tail -n 20 work/jadx.log
+      - name: Preserve read-only analysis in isolated branch
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          import zipfile, hashlib, json
+          out=Path('analysis/scribd-dex');out.mkdir(parents=True,exist_ok=True)
+          with zipfile.ZipFile('work/analysis.zip','w',compression=zipfile.ZIP_DEFLATED,compresslevel=6) as z:
+              for p in Path('work/decoded').rglob('*'):
+                  if p.is_file() and (p.suffix=='.java' or p.name in ['strings.xml','public.xml','AndroidManifest.xml']):
+                      z.write(p,p.relative_to('work/decoded'))
+              z.write('work/jadx.log','jadx.log')
+              with zipfile.ZipFile('work/Scribd_16.24_Local_PDF_Test.apk') as apk:
+                  for n in ['classes4.dex','classes5.dex']:
+                      z.writestr('dex/'+n,apk.read(n))
+          data=Path('work/analysis.zip').read_bytes()
+          parts=[]
+          for i,start in enumerate(range(0,len(data),700000)):
+              chunk=data[start:start+700000];name=f'part-{i:03d}.bin'
+              (out/name).write_bytes(chunk)
+              parts.append(dict(name=name,size=len(chunk),sha256=hashlib.sha256(chunk).hexdigest()))
+          (out/'index.json').write_text(json.dumps(dict(apk_sha256='1a9e0893ac5cc8af7cb91bf9c2e3852157421c9a8f4207e7d41ca2b14a889d43',archive_sha256=hashlib.sha256(data).hexdigest(),archive_bytes=len(data),parts=parts),indent=2))
+          print('DECODED_ARCHIVE',len(data),'PARTS',len(parts))
+          PY
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add analysis/scribd-dex
+          git commit -m "Preserve exact APK decompiled sources and original DEX for button trace"
+          git push origin HEAD:analysis/scribd-sdk32-button-dex-20261127
