@@ -78,10 +78,69 @@ jobs:
           "$BT/aapt" dump badging work/diagnostic.apk | tee evidence/badging.txt
           grep -Fx "sdkVersion:'32'" evidence/badging.txt
           sha256sum work/diagnostic.apk | tee evidence/sha256.txt
+          cat > work/test_local_pdf.py <<'PY'
+          import pathlib, re, subprocess, sys, time, xml.etree.ElementTree as ET
+          def adb(*args):
+              return subprocess.check_output(["adb",*args], text=True, timeout=25).strip()
+          def fixture(path):
+              def stream(s):
+                  data=s.encode("ascii")
+                  return b"<< /Length "+str(len(data)).encode()+b" >>\nstream\n"+data+b"\nendstream"
+              objects=[b"<< /Type /Catalog /Pages 2 0 R >>",
+                       b"<< /Type /Pages /Count 2 /Kids [3 0 R 4 0 R] >>",
+                       b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 300 300] /Resources << /Font << /F1 5 0 R >> >> /Contents 6 0 R >>",
+                       b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 300 300] /Resources << /Font << /F1 5 0 R >> >> /Contents 7 0 R >>",
+                       b"<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>",
+                       stream("BT /F1 24 Tf 30 150 Td (SDK32 TEST PAGE 1) Tj ET"),
+                       stream("BT /F1 24 Tf 30 150 Td (SDK32 TEST PAGE 2) Tj ET")]
+              pdf=bytearray(b"%PDF-1.4\n")
+              offsets=[0]
+              for i,obj in enumerate(objects,1):
+                  offsets.append(len(pdf))
+                  pdf.extend(str(i).encode()+b" 0 obj\n"+obj+b"\nendobj\n")
+              xref=len(pdf)
+              pdf.extend(f"xref\n0 {len(offsets)}\n0000000000 65535 f \n".encode())
+              for n in offsets[1:]: pdf.extend(f"{n:010d} 00000 n \n".encode())
+              pdf.extend(f"trailer\n<< /Size {len(offsets)} /Root 1 0 R >>\nstartxref\n{xref}\n%%EOF\n".encode())
+              pathlib.Path(path).write_bytes(pdf)
+          def tap_text(wanted):
+              for _ in range(12):
+                  try:
+                      adb("shell","uiautomator","dump","/sdcard/sdk32-test-ui.xml")
+                      xml=adb("shell","cat","/sdcard/sdk32-test-ui.xml")
+                      for node in ET.fromstring(xml).iter("node"):
+                          if any(wanted == node.get(k,"") for k in ("text","content-desc")):
+                              nums=list(map(int,re.findall(r"\d+",node.get("bounds",""))))
+                              if len(nums)==4 and nums[2]>nums[0] and nums[3]>nums[1]:
+                                  adb("shell","input","tap",str((nums[0]+nums[2])//2),str((nums[1]+nums[3])//2))
+                                  return
+                  except (subprocess.SubprocessError,ET.ParseError):
+                      pass
+                  time.sleep(2)
+              raise RuntimeError("Fixture UI element not found: "+wanted)
+          def await_render(marker):
+              for _ in range(15):
+                  log=adb("logcat","-d","-s","LocalPdfDiagnostic:I","*:S")
+                  pathlib.Path("evidence/render-log.txt").write_text(log,encoding="utf-8")
+                  if marker in log:
+                      print(marker,flush=True)
+                      return
+                  if "LOCAL_OPEN_FAIL" in log: raise RuntimeError("PDF render failed")
+                  time.sleep(2)
+              raise RuntimeError("PDF render not confirmed: "+marker)
+          if sys.argv[1]=="prepare":
+              fixture("work/SDK32-fixture.pdf")
+          elif sys.argv[1]=="verify":
+              tap_text("SDK32-fixture.pdf")
+              await_render("LOCAL_RENDER_OK page=1 total=2")
+              tap_text("다음")
+              await_render("LOCAL_RENDER_OK page=2 total=2")
+          PY
+          python3 work/test_local_pdf.py prepare
           echo COMPONENT_COMPILE_SUCCESS | tee -a evidence/status.txt
       - name: Enable KVM
         run: sudo chmod a+rw /dev/kvm
-      - name: Install compiled diagnostic and verify system PDF picker
+      - name: Install diagnostic and verify two-page generated PDF
         uses: reactivecircus/android-emulator-runner@v2
         with:
           api-level: 35
@@ -95,6 +154,8 @@ jobs:
             grep -Fx 35 evidence/api.txt
             adb install work/diagnostic.apk | tee evidence/install.txt
             grep -Fx Success evidence/install.txt
+            adb shell mkdir -p /sdcard/Download/Scribd-Local
+            adb push work/SDK32-fixture.pdf /sdcard/Download/Scribd-Local/SDK32-fixture.pdf
             adb logcat -c
             adb shell am start -W -n com.hitel.scribdlocal.diagnostic/com.hitel.scribdlocal.LocalPdfActivity | tee evidence/activity.txt
             sleep 8
@@ -104,6 +165,9 @@ jobs:
             grep -i documentsui evidence/resumed.txt
             adb exec-out screencap -p > evidence/picker.png
             echo COMPONENT_INSTALL_AND_PICKER_SUCCESS | tee -a evidence/status.txt
+            python3 work/test_local_pdf.py verify
+            adb exec-out screencap -p > evidence/pdf-render.png
+            echo COMPONENT_TWO_PAGE_RENDER_SUCCESS | tee -a evidence/status.txt
       - name: Report component results (not full Scribd)
         if: always()
         shell: bash
