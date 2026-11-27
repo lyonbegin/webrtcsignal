@@ -19,16 +19,25 @@ jobs:
         with:
           distribution: temurin
           java-version: '17'
-      - name: Initialize Android SDK command-line tools
-        uses: android-actions/setup-android@v3
-      - name: Verify Android SDK environment
+      - name: Locate preinstalled Android SDK directly
         shell: bash
         run: |
           set -euo pipefail
-          command -v sdkmanager
-          sdkmanager --version
-          test -d "$ANDROID_HOME"
-          java -version
+          SDK_ROOT="${ANDROID_HOME:-/usr/local/lib/android/sdk}"
+          test -d "$SDK_ROOT"
+          SDKMANAGER="$SDK_ROOT/cmdline-tools/latest/bin/sdkmanager"
+          if [[ ! -x "$SDKMANAGER" ]]; then
+            SDKMANAGER="$(find "$SDK_ROOT/cmdline-tools" -type f -name sdkmanager | sort -V | tail -n1)"
+          fi
+          test -x "$SDKMANAGER"
+          echo "ANDROID_HOME=$SDK_ROOT" >> "$GITHUB_ENV"
+          echo "SDKMANAGER=$SDKMANAGER" >> "$GITHUB_ENV"
+          "$SDKMANAGER" --version
+          if [[ ! -f "$SDK_ROOT/platforms/android-35/android.jar" || ! -x "$SDK_ROOT/build-tools/35.0.0/d8" ]]; then
+            "$SDKMANAGER" --install 'platforms;android-35' 'build-tools;35.0.0'
+          fi
+          test -f "$SDK_ROOT/platforms/android-35/android.jar"
+          test -x "$SDK_ROOT/build-tools/35.0.0/d8"
       - name: Compile original local viewer source as isolated SDK32 diagnostic
         shell: bash
         run: |
@@ -56,7 +65,6 @@ jobs:
             </application>
           </manifest>
           XML
-          sdkmanager 'platforms;android-35' 'build-tools;35.0.0' >/dev/null
           BT="$ANDROID_HOME/build-tools/35.0.0"
           ANDROID_JAR="$ANDROID_HOME/platforms/android-35/android.jar"
           javac -encoding UTF-8 -source 8 -target 8 -classpath "$ANDROID_JAR" -d work/classes work/src/com/hitel/scribdlocal/*.java
