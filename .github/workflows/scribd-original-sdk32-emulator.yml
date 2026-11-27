@@ -67,8 +67,15 @@ jobs:
           elif [[ -n "$TEST_APK_URL" ]]; then
             curl -fsSL --max-time 180 "$TEST_APK_URL" -o source/test.apk
           else
-            echo 'BLOCKED_SDK32_TEST_APK_NOT_IN_RUNNER' | tee evidence/status.txt
-            exit 1
+            # Exact library file supplied by the user. No session cookies or credentials.
+            # This private workflow never publishes the link or response body outside this repository.
+            provided_file='libfile_d5e48698a0c481919ab3c7604e0cc358'
+            if ! http_code=$(curl -L -sS --fail --connect-timeout 15 --max-time 120 -o source/test.apk -w '%{http_code}' "https://chatgpt.com/api/library/files/$provided_file/download" 2>/dev/null); then
+              printf 'BLOCKED_SDK32_LIBRARY_DOWNLOAD_HTTP=%s\n' "${http_code:-000}" | tee evidence/status.txt
+              rm -f source/test.apk
+              exit 1
+            fi
+            printf 'SDK32_LIBRARY_DOWNLOAD_HTTP=%s\n' "$http_code" | tee evidence/source.txt
           fi
           echo "$EXPECTED_SHA  source/test.apk" | sha256sum -c | tee evidence/hash.txt
           python3 -m zipfile -t source/test.apk
@@ -87,6 +94,34 @@ jobs:
           if [[ -x "$RUNNER_TEMP/scribd-milestone" ]]; then
             "$RUNNER_TEMP/scribd-milestone" SOURCE_VALIDATION "$INPUT_RESULT"
           fi
+      - name: Prepare verified SDK32 installation script
+        shell: bash
+        run: |
+          cat > "$RUNNER_TEMP/scribd-install-sdk32.sh" <<'BASH'
+          set -eo pipefail
+          adb shell getprop ro.build.version.sdk | tee evidence/api.txt
+          adb shell getprop ro.product.cpu.abilist | tee evidence/abi.txt
+          adb shell getprop ro.dalvik.vm.native.bridge | tee evidence/native-bridge.txt
+          grep -Fx 35 evidence/api.txt
+          grep -F arm64-v8a evidence/abi.txt
+          grep -F libndk_translation.so evidence/native-bridge.txt
+          "$RUNNER_TEMP/scribd-milestone" EMULATOR_NATIVE_BRIDGE success
+          adb install source/test.apk | tee evidence/install.txt
+          grep -Fx Success evidence/install.txt
+          adb shell dumpsys package "$PKG" | grep -E 'versionCode=|versionName=|minSdk=|targetSdk=' | tee evidence/package.txt
+          grep -F 'versionCode=6351801' evidence/package.txt
+          grep -F 'versionName=16.24' evidence/package.txt
+          grep -F 'minSdk=32' evidence/package.txt
+          "$RUNNER_TEMP/scribd-milestone" APK_INSTALLED success
+          adb shell monkey -p "$PKG" -c android.intent.category.LAUNCHER 1
+          sleep 20
+          adb shell pidof "$PKG" | tee evidence/pid.txt
+          adb shell dumpsys activity activities | grep -E 'mResumedActivity|topResumedActivity' | tee evidence/activity.txt
+          adb exec-out screencap -p > evidence/prelogin.png
+          echo SDK32_TEST_INSTALL_AND_LAUNCH_CHECKED | tee evidence/status.txt
+          "$RUNNER_TEMP/scribd-milestone" APP_LAUNCH_CHECKED success
+          BASH
+          bash -n "$RUNNER_TEMP/scribd-install-sdk32.sh"
       - name: Enable KVM
         run: sudo chmod a+rw /dev/kvm
       - name: Install supplied SDK32 test APK without further modification
@@ -101,29 +136,7 @@ jobs:
           profile: pixel_6
           ram-size: 4096M
           disk-size: 8192M
-          script: |
-            set -e
-            adb shell getprop ro.build.version.sdk | tee evidence/api.txt
-            adb shell getprop ro.product.cpu.abilist | tee evidence/abi.txt
-            adb shell getprop ro.dalvik.vm.native.bridge | tee evidence/native-bridge.txt
-            grep -Fx 35 evidence/api.txt
-            grep -F arm64-v8a evidence/abi.txt
-            grep -F libndk_translation.so evidence/native-bridge.txt
-            "$RUNNER_TEMP/scribd-milestone" EMULATOR_NATIVE_BRIDGE success
-            adb install source/test.apk | tee evidence/install.txt
-            grep -Fx Success evidence/install.txt
-            adb shell dumpsys package "$PKG" | grep -E 'versionCode=|versionName=|minSdk=|targetSdk=' | tee evidence/package.txt
-            grep -F 'versionCode=6351801' evidence/package.txt
-            grep -F 'versionName=16.24' evidence/package.txt
-            grep -F 'minSdk=32' evidence/package.txt
-            "$RUNNER_TEMP/scribd-milestone" APK_INSTALLED success
-            adb shell monkey -p "$PKG" -c android.intent.category.LAUNCHER 1
-            sleep 20
-            adb shell pidof "$PKG" | tee evidence/pid.txt
-            adb shell dumpsys activity activities | grep -E 'mResumedActivity|topResumedActivity' | tee evidence/activity.txt
-            adb exec-out screencap -p > evidence/prelogin.png
-            echo SDK32_TEST_INSTALL_AND_LAUNCH_CHECKED | tee evidence/status.txt
-            "$RUNNER_TEMP/scribd-milestone" APP_LAUNCH_CHECKED success
+          script: bash "$RUNNER_TEMP/scribd-install-sdk32.sh"
       - name: Report emulator result
         if: always()
         env:
@@ -137,7 +150,7 @@ jobs:
         if: always()
         shell: bash
         run: |
-          for f in evidence/status.txt evidence/hash.txt evidence/signature.txt evidence/badging.txt evidence/api.txt evidence/abi.txt evidence/native-bridge.txt evidence/install.txt evidence/package.txt evidence/pid.txt evidence/activity.txt evidence/milestones.jsonl; do
+          for f in evidence/status.txt evidence/source.txt evidence/hash.txt evidence/signature.txt evidence/badging.txt evidence/api.txt evidence/abi.txt evidence/native-bridge.txt evidence/install.txt evidence/package.txt evidence/pid.txt evidence/activity.txt evidence/milestones.jsonl; do
             if [[ -f "$f" ]]; then
               printf '\n### %s\n\n' "$f" >> "$GITHUB_STEP_SUMMARY"
               sed 's/^/    /' "$f" >> "$GITHUB_STEP_SUMMARY"
