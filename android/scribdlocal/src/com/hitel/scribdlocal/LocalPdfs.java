@@ -125,12 +125,6 @@ public final class LocalPdfs {
     final Source source;
     synchronized(SOURCES){source=SOURCES.remove(fragment);}
     if(source==null||app==null)return;
-    if(OfflineReadQueue.isEnabled()){
-      Activity reader=null;
-      try{reader=(Activity)fragment.getClass().getMethod("getActivity").invoke(fragment);}catch(Exception ignored){}
-      OfflineReadQueue.onLoaded(source.id,reader);
-      return; // Offline review never invokes the optional external PDF export.
-    }
     synchronized(ACTIVE){if(!ACTIVE.add(source.id))return;}
     Object isolated=null;
     try {
