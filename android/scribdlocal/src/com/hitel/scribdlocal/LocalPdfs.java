@@ -125,11 +125,11 @@ public final class LocalPdfs {
     final Source source;
     synchronized(SOURCES){source=SOURCES.remove(fragment);}
     if(source==null||app==null)return;
+    Activity queueReader=null;
     if(OfflineReadQueue.isEnabled()){
-      Activity reader=null;
-      try{reader=(Activity)fragment.getClass().getMethod("getActivity").invoke(fragment);}catch(Exception ignored){}
-      OfflineReadQueue.onLoaded(source.id,reader);
+      try{queueReader=(Activity)fragment.getClass().getMethod("getActivity").invoke(fragment);}catch(Exception ignored){}
     }
+    final Activity completionReader=queueReader;
     synchronized(ACTIVE){if(!ACTIVE.add(source.id))return;}
     Object isolated=null;
     try {
@@ -144,6 +144,7 @@ public final class LocalPdfs {
       final Object reader=isolated;
       WRITER.execute(()->{
         File temp=null;
+        boolean publishedSuccessfully=false;
         try {
           temp=File.createTempFile("scribd-local-", ".part",app.getCacheDir());
           long expected;
@@ -179,6 +180,7 @@ public final class LocalPdfs {
             pages=pdf.getPageCount();if(pages<1)throw new IOException("PDF has no pages");
           }
           Uri published=publish(source,temp);
+          publishedSuccessfully=true;
           log("SAVE_OK doc="+source.id+" bytes="+expected+" pages="+pages+" uri="+published);
           toast("Scribd-Local 폴더에 저장했습니다.");
         }catch(Throwable t){error("SAVE_FAIL doc="+source.id,t);toast("PDF 저장 실패 · 로그를 확인해 주세요.");}
@@ -189,6 +191,9 @@ public final class LocalPdfs {
             try{Arrays.fill((byte[])reader.getClass().getField("d").get(reader),(byte)0);}catch(Throwable ignored){}
           }
           synchronized(ACTIVE){ACTIVE.remove(source.id);}
+        }
+        if(publishedSuccessfully && OfflineReadQueue.isEnabled()){
+          OfflineReadQueue.onLoaded(source.id,completionReader);
         }
       });
     }catch(Throwable t){
