@@ -111,17 +111,7 @@ jobs:
           import re,pathlib
           expected='c95e20d3c73a585e6ee8dfbf7c615bfe05bfd33369c498a22aa3471652e6b244'
           data=pathlib.Path('work/output-cert.txt').read_text()
-          actual={x.replace(':','').lower() for x in re.findall(r'(?im)^.*?certificate SHA-256 digest:\s*([0-9a-f:]{64,95})\s*
-          echo "CERT_MATCH=true" | tee work/cert-match.txt
-          "$bt/zipalign" -c -P 16 4 work/Scribd_16.24_SDK32_OfflineReader.apk
-          sha256sum work/Scribd_16.24_SDK32_OfflineReader.apk | tee work/apk-sha256.txt
-          tag="scribd-sdk32-offline-reader-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
-          gh release create "$tag" --target "$GITHUB_SHA" --title "SDK32 offline reader test (new fixed test certificate)" --notes "Reader completion tracking only. New dedicated test certificate; first install requires replacement of differently signed APK. Not tested on authenticated device." work/Scribd_16.24_SDK32_OfflineReader.apk work/output-cert.txt work/cert-match.txt work/apk-sha256.txt
-          mkdir work/check
-          gh release download "$tag" -p Scribd_16.24_SDK32_OfflineReader.apk -D work/check
-          cmp work/Scribd_16.24_SDK32_OfflineReader.apk work/check/Scribd_16.24_SDK32_OfflineReader.apk
-          echo "APK_URL=https://github.com/$GITHUB_REPOSITORY/releases/download/$tag/Scribd_16.24_SDK32_OfflineReader.apk"
-,data)}
+          actual={x.replace(':','').lower() for x in re.findall(r'(?im)^.*?certificate SHA-256 digest:\s*([0-9a-f:]{64,95})\s*$',data)}
           print('APK_CERT_DIGESTS',sorted(actual))
           assert actual=={expected}, (actual,expected)
           PY
