@@ -1,7 +1,7 @@
-name: SDK32 read-path trace APK
+name: SDK32 USB network test APK
 on:
   push:
-    branches: [build/scribd-sdk32-read-trace-20261127]
+    branches: [build/scribd-sdk32-usb-connection-test-20261127]
     paths: ['.github/workflows/scribd-sdk32-read-trace.yml','android/scribdlocal/instrument_read_trace.py']
 permissions:
   contents: write
@@ -43,6 +43,7 @@ jobs:
           for n in 4 5; do
             java -Xmx6g -jar work/baksmali-3.0.10-fat-release.jar disassemble -j 4 -o work/s$n work/classes$n.dex
           done
+          python3 android/scribdlocal/usb_connection_test.py work
           python3 android/scribdlocal/instrument_read_trace.py work
       - name: Assemble and verify DEX
         run: |
@@ -106,21 +107,21 @@ jobs:
           PY
           alias=scribd-local
           pass=android
-          "$bt/apksigner" sign --ks "$RUNNER_TEMP/scribd.p12" --ks-key-alias "$alias" --ks-pass "pass:$pass" --key-pass "pass:$pass" --out work/Scribd_16.24_SDK32_ReadTrace.apk work/aligned.apk
+          "$bt/apksigner" sign --ks "$RUNNER_TEMP/scribd.p12" --ks-key-alias "$alias" --ks-pass "pass:$pass" --key-pass "pass:$pass" --out work/Scribd_16.24_SDK32_USBTest.apk work/aligned.apk
           "$bt/apksigner" verify --verbose --print-certs work/Scribd_16.24_Local_PDF_Test.apk > work/input-cert.txt
-          "$bt/apksigner" verify --verbose --print-certs work/Scribd_16.24_SDK32_ReadTrace.apk > work/output-cert.txt
+          "$bt/apksigner" verify --verbose --print-certs work/Scribd_16.24_SDK32_USBTest.apk > work/output-cert.txt
           if diff <(grep 'certificate SHA-256 digest:' work/input-cert.txt) <(grep 'certificate SHA-256 digest:' work/output-cert.txt); then echo CERT_MATCH=true; else echo CERT_MATCH=false; fi | tee work/cert-match.txt
           grep -qx 'CERT_MATCH=true' work/cert-match.txt
           rm -f "$RUNNER_TEMP/scribd.p12" "$RUNNER_TEMP/envelope.json"
-          "$bt/zipalign" -c -P 16 4 work/Scribd_16.24_SDK32_ReadTrace.apk
-          sha256sum work/Scribd_16.24_SDK32_ReadTrace.apk | tee work/apk-sha256.txt
-          "$bt/aapt" dump badging work/Scribd_16.24_SDK32_ReadTrace.apk | head -n 5
+          "$bt/zipalign" -c -P 16 4 work/Scribd_16.24_SDK32_USBTest.apk
+          sha256sum work/Scribd_16.24_SDK32_USBTest.apk | tee work/apk-sha256.txt
+          "$bt/aapt" dump badging work/Scribd_16.24_SDK32_USBTest.apk | head -n 5
       - name: Publish private test release
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
           test "$(gh repo view "$GITHUB_REPOSITORY" --json visibility --jq .visibility)" = PRIVATE
-          tag="scribd-sdk32-readtrace-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
-          gh release create "$tag" -R "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "SDK32 read-path diagnostic" --notes "Read-only logs; no branch changes. Certificate match status in attached cert-match.txt. If false, cannot update existing app. No authenticated viewer test performed." work/Scribd_16.24_SDK32_ReadTrace.apk work/trace-report.json work/cert-match.txt work/apk-sha256.txt
-          echo "APK_URL=https://github.com/$GITHUB_REPOSITORY/releases/download/$tag/Scribd_16.24_SDK32_ReadTrace.apk"
+          tag="scribd-sdk32-usbtest-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
+          gh release create "$tag" -R "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "SDK32 USB network diagnostic" --notes "USB test assumes network is available; all actual server requests and access checks are unchanged. Certificate match verified. No authenticated viewer test performed." work/Scribd_16.24_SDK32_USBTest.apk work/trace-report.json work/cert-match.txt work/apk-sha256.txt
+          echo "APK_URL=https://github.com/$GITHUB_REPOSITORY/releases/download/$tag/Scribd_16.24_SDK32_USBTest.apk"
