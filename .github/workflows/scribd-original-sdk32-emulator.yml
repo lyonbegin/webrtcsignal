@@ -262,7 +262,8 @@ jobs:
           arch: x86_64
           profile: pixel_6
           ram-size: 4096M
-          disk-size: 4096M
+          disk-size: 2048M
+          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim -partition-size 2048
           script: bash "$RUNNER_TEMP/scribd-install-sdk32.sh"
       - name: Report emulator result
         if: always()
