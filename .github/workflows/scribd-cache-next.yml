@@ -50,7 +50,7 @@ jobs:
           java -Xmx6g -jar work/baksmali-3.0.10-fat-release.jar d -j 4 -o work/s5 work/classes5.dex
           java -Xmx6g -jar work/baksmali-3.0.10-fat-release.jar d -j 4 -o work/s1 work/classes.dex
           python3 android/scribdlocal/patch_skip_errors.py work | tee work/hook.json
-          java -Xmx6g -jar work/smali-3.0.10-fat-release.jar a -a 32 -j 4 -o work/new1.dex work/s1
+          java -Xmx6g -jar work/smali-3.0.10-fat-release.jar a -a 25 -j 4 -o work/new1.dex work/s1
           java -Xmx6g -jar work/smali-3.0.10-fat-release.jar a -a 32 -j 4 -o work/new5.dex work/s5
           python3 android/scribdlocal/package_cache_completion.py work
       - name: Sign and verify APK
