@@ -15,19 +15,28 @@ import java.util.concurrent.*;
 
 /** Android system picker followed by a local PDF reader; no network request. */
 public final class LocalPdfActivity extends Activity {
-  private static final int PICK=1624;
+  private static final int PICK=1624, PICK_LIST=1625;
   private final ExecutorService worker=Executors.newSingleThreadExecutor();
   private final Handler main=new Handler(Looper.getMainLooper());
   private Uri selected,cachedUri;
   private File cache;
   private int page,generation;
-  private boolean picking,dead;
+  private boolean picking,dead,listMode;
   private ImageView image;
   private TextView title,counter;
   private Button previous,next;
   private Bitmap shown;
   public void onCreate(Bundle state){
     super.onCreate(state);
+    listMode=getIntent().getBooleanExtra("offline_list",false);
+    if(listMode){
+      if(state==null){
+        Intent list=new Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("text/plain");
+        list.putExtra(Intent.EXTRA_LOCAL_ONLY,true);
+        try{startActivityForResult(list,PICK_LIST);}catch(RuntimeException e){LocalPdfs.error("OFFLINE_LIST_PICK",e);finish();}
+      }
+      return;
+    }
     if(state!=null){String uri=state.getString("uri");selected=uri==null?null:Uri.parse(uri);page=state.getInt("page");picking=state.getBoolean("picking");}
     LinearLayout root=new LinearLayout(this);root.setOrientation(LinearLayout.VERTICAL);root.setBackgroundColor(Color.WHITE);
     LinearLayout bar=new LinearLayout(this);bar.setGravity(Gravity.CENTER_VERTICAL);
@@ -57,7 +66,21 @@ public final class LocalPdfActivity extends Activity {
     catch(Exception e){picking=false;LocalPdfs.error("PICKER_FAIL",e);counter.setText("파일 선택창을 열 수 없습니다.");}
   }
   protected void onActivityResult(int request,int result,Intent data){
-    super.onActivityResult(request,result,data);if(request!=PICK)return;picking=false;
+    super.onActivityResult(request,result,data);
+    if(request==PICK_LIST){
+      if(result!=RESULT_OK||data==null||data.getData()==null){finish();return;}
+      final Uri list=data.getData();
+      new android.app.AlertDialog.Builder(this).setTitle("열람 목록 가져오기")
+        .setMessage("7,074건 문서 ID 목록만 가져옵니다. 같은 목록은 이전 순번을 유지하고 다른 목록은 1번부터 시작합니다.")
+        .setPositiveButton("가져오기",(d,w)->{
+          worker.execute(()->{
+            try{OfflineReadQueue.importConfirmed(this,list);main.post(()->{LocalPdfs.toast("목록 확인 완료");finish();});}
+            catch(Exception e){main.post(()->{LocalPdfs.toast("목록 확인 실패: "+e.getMessage());finish();});}
+          });
+        }).setNegativeButton("취소",(d,w)->finish()).setOnCancelListener(d->finish()).show();
+      return;
+    }
+    if(request!=PICK)return;picking=false;
     if(result!=RESULT_OK||data==null||data.getData()==null){LocalPdfs.log("PICKER_CANCEL");return;}
     Uri uri=data.getData();if(!"content".equals(uri.getScheme()))return;
     try{if((data.getFlags()&Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION)!=0)
@@ -112,7 +135,7 @@ public final class LocalPdfActivity extends Activity {
   }
   protected void onSaveInstanceState(Bundle out){super.onSaveInstanceState(out);out.putString("uri",selected==null?null:selected.toString());out.putInt("page",page);out.putBoolean("picking",picking);}
   protected void onDestroy(){
-    dead=true;generation++;image.setImageDrawable(null);if(shown!=null){shown.recycle();shown=null;}
+    dead=true;generation++;if(image!=null)image.setImageDrawable(null);if(shown!=null){shown.recycle();shown=null;}
     worker.execute(()->{if(cache!=null)cache.delete();});worker.shutdown();super.onDestroy();
   }
 }
