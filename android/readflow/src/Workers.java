@@ -111,7 +111,7 @@ public final class Workers {
                     if (exam.matcher(name).matches()) count++;
                 }
             }
-            final int total = count;
+            final int total = 133239 + count;
             main.post(() -> {
                 if (serial != countSerial) return;
                 countingFolders = false;
