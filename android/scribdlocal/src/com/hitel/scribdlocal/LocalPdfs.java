@@ -122,14 +122,11 @@ public final class LocalPdfs {
   }
   /** Called only after PSPDFKit reports the original PDF has loaded successfully. */
   public static void loaded(Object fragment){
+    // Queue notification must not depend on the separate export's SOURCES/ACTIVE maps.
+    readerLoaded(fragment);
     final Source source;
     synchronized(SOURCES){source=SOURCES.remove(fragment);}
     if(source==null||app==null)return;
-    if(OfflineReadQueue.isEnabled()){
-      Activity reader=null;
-      try{reader=(Activity)fragment.getClass().getMethod("getActivity").invoke(fragment);}catch(Exception ignored){}
-      OfflineReadQueue.onLoaded(source.id,reader);
-    }
     synchronized(ACTIVE){if(!ACTIVE.add(source.id))return;}
     Object isolated=null;
     try {
@@ -196,6 +193,19 @@ public final class LocalPdfs {
       synchronized(ACTIVE){ACTIVE.remove(source.id);}error("SAVE_SETUP",t);
     }
   }
+  /** Additive worker-success hook; the original worker's result is unchanged. */
+  public static void onCacheCompleted(int documentId){
+    try { OfflineReadQueue.onCacheCompleted(documentId); }
+    catch(Throwable t){error("CACHE_CALLBACK",t);}
+  }
+  private static void readerLoaded(Object fragment){
+    if(!OfflineReadQueue.isEnabled())return;
+    try {
+      int id=fragment.getClass().getField("H").getInt(fragment);
+      Activity reader=(Activity)fragment.getClass().getMethod("getActivity").invoke(fragment);
+      OfflineReadQueue.onLoaded(id,reader);
+    }catch(Throwable t){error("READER_CALLBACK",t);}
+  }
   private static Uri publish(Source source,File file)throws Exception{
     SharedPreferences prefs=app.getSharedPreferences(PREFS,0);
     String previous=prefs.getString("doc_"+source.id,null);
@@ -256,3 +266,4 @@ public final class LocalPdfs {
       }).setNegativeButton("닫기",null).show();
   }
 }
+

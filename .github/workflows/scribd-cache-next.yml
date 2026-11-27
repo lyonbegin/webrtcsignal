@@ -1,0 +1,100 @@
+name: Scribd cache completion next APK
+on:
+  push:
+    branches: [fix/scribd-cache-next-20261127]
+    paths: ['.github/workflows/scribd-cache-next.yml', 'android/scribdlocal/src/**', 'android/scribdlocal/qa/**', 'android/scribdlocal/*cache_completion.py']
+permissions:
+  contents: write
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Prepare encrypted signing handoff
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          umask 077
+          test "$(gh repo view "$GITHUB_REPOSITORY" --json visibility --jq .visibility)" = PRIVATE
+          openssl genpkey -algorithm RSA -pkeyopt rsa_keygen_bits:3072 -out "$RUNNER_TEMP/cache-next-private.pem" 2>/dev/null
+          openssl pkey -in "$RUNNER_TEMP/cache-next-private.pem" -pubout -out "$RUNNER_TEMP/cache-next-public.pem"
+          file="android/scribdlocal/handoff/cache-next-${GITHUB_RUN_ID}-public.pem"
+          gh api --method PUT "repos/$GITHUB_REPOSITORY/contents/$file" -f message="Publish ephemeral cache-next signing public key" -f branch="$GITHUB_REF_NAME" -f content="$(base64 -w0 "$RUNNER_TEMP/cache-next-public.pem")" --jq '.commit.sha'
+      - name: Test completion ordering and compile Java DEX
+        run: |
+          set -euo pipefail
+          mkdir -p work/classes work/dex work/tests
+          src=android/scribdlocal/src/com/hitel/scribdlocal
+          javac --release 8 -d work/tests "$src/CompletionGate.java" "$src/CacheFiles.java" android/scribdlocal/qa/CacheCompletionTest.java
+          java -cp work/tests com.hitel.scribdlocal.CacheCompletionTest | tee work/tests.txt
+          android="$ANDROID_HOME/platforms/android-35/android.jar"
+          test -f "$android" || sdkmanager 'platforms;android-35'
+          bt=$(find "$ANDROID_HOME/build-tools" -mindepth 1 -maxdepth 1 -type d | sort -V | tail -1)
+          javac --release 8 -cp "$android" -d work/classes "$src/"*.java
+          "$bt/d8" --min-api 32 --lib "$android" --output work/dex work/classes/com/hitel/scribdlocal/*.class
+      - name: Patch verified original worker success return
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          gh release download scribd-sdk32-usbtest-45996034971-1 -p Scribd_16.24_SDK32_USBTest.apk -D work
+          echo 'd644e8b7cedbb42c2195e259d01dec5973e8f87635b73e0aa0c890f265e7f08a  work/Scribd_16.24_SDK32_USBTest.apk' | sha256sum -c
+          gh release download 3.0.10 -R baksmali/smali -p baksmali-3.0.10-fat-release.jar -p smali-3.0.10-fat-release.jar -D work
+          unzip -j work/Scribd_16.24_SDK32_USBTest.apk classes5.dex -d work
+          java -Xmx6g -jar work/baksmali-3.0.10-fat-release.jar d -j 4 -o work/s5 work/classes5.dex
+          python3 android/scribdlocal/patch_cache_completion.py work/s5 | tee work/hook.json
+          java -Xmx6g -jar work/smali-3.0.10-fat-release.jar a -a 32 -j 4 -o work/new5.dex work/s5
+          python3 android/scribdlocal/package_cache_completion.py work
+      - name: Sign and verify APK
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          umask 077
+          file="android/scribdlocal/handoff/cache-next-${GITHUB_RUN_ID}-envelope.json"
+          for i in $(seq 1 100); do
+            if gh api "repos/$GITHUB_REPOSITORY/contents/$file?ref=$GITHUB_REF_NAME" --jq .content 2>/dev/null | base64 -d > "$RUNNER_TEMP/cache-next-envelope.json" && test -s "$RUNNER_TEMP/cache-next-envelope.json"; then break; fi
+            sleep 5
+          done
+          test -s "$RUNNER_TEMP/cache-next-envelope.json"
+          python3 -c 'import cryptography' || python3 -m pip install --user cryptography
+          python3 - <<'PY'
+          import os,json,base64,pathlib
+          from cryptography.hazmat.primitives.serialization import load_pem_private_key
+          from cryptography.hazmat.primitives.asymmetric.padding import OAEP,MGF1
+          from cryptography.hazmat.primitives.hashes import SHA256
+          from cryptography.hazmat.primitives.ciphers.aead import AESGCM
+          t=pathlib.Path(os.environ['RUNNER_TEMP'])
+          e=json.loads((t/'cache-next-envelope.json').read_text())
+          k=load_pem_private_key((t/'cache-next-private.pem').read_bytes(),None)
+          secret=k.decrypt(base64.b64decode(e['wrapped_key']),OAEP(mgf=MGF1(SHA256()),algorithm=SHA256(),label=None))
+          data=AESGCM(secret).decrypt(base64.b64decode(e['nonce']),base64.b64decode(e['ciphertext']),os.environ['GITHUB_RUN_ID'].encode())
+          (t/'cache-next.p12').write_bytes(data)
+          (t/'cache-next-private.pem').unlink()
+          PY
+          trap 'rm -f "$RUNNER_TEMP/cache-next.p12" "$RUNNER_TEMP/cache-next-envelope.json"' EXIT
+          bt=$(find "$ANDROID_HOME/build-tools" -mindepth 1 -maxdepth 1 -type d | sort -V | tail -1)
+          apk=work/Scribd_16.24_SDK32_CacheNext.apk
+          "$bt/zipalign" -P 16 -f 4 work/unsigned.apk work/aligned.apk
+          "$bt/apksigner" sign --ks "$RUNNER_TEMP/cache-next.p12" --ks-key-alias scribd-local --ks-pass pass:android --key-pass pass:android --out "$apk" work/aligned.apk
+          "$bt/apksigner" verify --verbose --print-certs "$apk" | tee work/signature.txt
+          grep -q '7d54a212c5690886c2986af521f777abb06e0f3b9ac6307e3bf70456bd3b6dd1' work/signature.txt
+          "$bt/zipalign" -c -P 16 4 "$apk"
+          sha256sum "$apk" | tee work/apk-sha256.txt
+      - name: Publish and re-download exact APK
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          tag="scribd-cache-next-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
+          gh release create "$tag" --target "$GITHUB_SHA" --title "Scribd SDK32 cache completion next" --notes-file android/scribdlocal/CACHE_NEXT.md work/Scribd_16.24_SDK32_CacheNext.apk work/tests.txt work/validation.json work/hook.json work/signature.txt work/apk-sha256.txt
+          mkdir work/recheck
+          gh release download "$tag" -p Scribd_16.24_SDK32_CacheNext.apk -D work/recheck
+          cmp work/Scribd_16.24_SDK32_CacheNext.apk work/recheck/Scribd_16.24_SDK32_CacheNext.apk
+          echo "APK_URL=https://github.com/$GITHUB_REPOSITORY/releases/download/$tag/Scribd_16.24_SDK32_CacheNext.apk"

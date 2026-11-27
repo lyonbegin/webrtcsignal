@@ -18,33 +18,37 @@ import java.io.InputStreamReader;
 import java.lang.ref.WeakReference;
 import java.nio.charset.StandardCharsets;
 import java.util.LinkedHashSet;
+import java.io.File;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
 
-/** Reader progress only. Never opens a cache file, exports a PDF, or changes access checks. */
+/** Advances after original cache validation and reader readiness, without a host-return dependency. */
 final class OfflineReadQueue {
   private static final Handler MAIN = new Handler(Looper.getMainLooper());
   private static final String PREF = "hitel_offline_read_queue_v1";
   private static final long TIMEOUT_MS = 90000;
   private static final int EXPECTED = 7074;
   private static SharedPreferences prefs;
+  private static Context app;
+  private static final ExecutorService CHECKER=Executors.newSingleThreadExecutor();
+  private static final CompletionGate gate=new CompletionGate();
   private static String[] ids = new String[0];
   private static int cursor;
   private static volatile boolean enabled;
   private static boolean running, inFlight, awaitingHost;
   private static String status = "목록을 선택해 주세요.";
   private static WeakReference<Activity> resumed = new WeakReference<>(null);
+  private static WeakReference<Activity> completedReader = new WeakReference<>(null);
   private static final Runnable timeout = () -> {
     if (!inFlight) return;
     running = false; inFlight = false; awaitingHost = false;
-    status = "열람 완료 미확인 · 현재 순번 유지 · 로그인/네트워크/권한 상태 확인";
-  };
-
-  private static final Runnable hostTimeout = () -> {
-    if (!awaitingHost) return;
-    running = false; awaitingHost = false;
-    status = "다음 화면 복귀 미확인 · 계속 버튼으로 재개";
+    gate.cancel();
+    status = "캐시·Reader 완료 미확인 · 현재 순번 유지 · 로그 확인";
+    LocalPdfs.log("QUEUE_TIMEOUT cursor="+cursor);
   };
 
   static void init(Context app) {
+    OfflineReadQueue.app=app.getApplicationContext();
     prefs = app.getSharedPreferences(PREF, Context.MODE_PRIVATE);
     enabled = prefs.getBoolean("enabled", false);
     String raw = prefs.getString("ids", "");
@@ -58,11 +62,7 @@ final class OfflineReadQueue {
   static void onResumed(Activity host) {
     if (!host.getClass().getName().startsWith("com.scribd.app.") || host.getClass().getName().contains("Splash")) return;
     resumed = new WeakReference<>(host);
-    if (running && awaitingHost && !isReader(host)) {
-      MAIN.removeCallbacks(hostTimeout);
-      awaitingHost = false;
-      MAIN.post(() -> openCurrent(host));
-    }
+    if (running && awaitingHost) MAIN.post(OfflineReadQueue::next);
   }
 
   static void onPaused(Activity host) {
@@ -119,43 +119,104 @@ final class OfflineReadQueue {
     status = "원본 Reader 열람 대기";
     MAIN.removeCallbacks(timeout);
     MAIN.postDelayed(timeout, TIMEOUT_MS);
+    gate.begin(Integer.parseInt(ids[cursor]));
+    completedReader.clear();
+    LocalPdfs.log("QUEUE_OPEN cursor="+cursor+" doc="+ids[cursor]+" host="+host.getClass().getSimpleName());
     try { host.startActivity(intent); }
     catch (RuntimeException error) {
       MAIN.removeCallbacks(timeout); running = false; inFlight = false;
+      gate.cancel();
+      LocalPdfs.error("QUEUE_OPEN_FAIL",error);
       status = "원본 Reader 실행 실패 · 현재 순번 유지";
     }
   }
 
   static void onLoaded(int docId, Activity reader) {
     MAIN.post(() -> {
-      if (!enabled || !inFlight || cursor >= ids.length ||
-          !ids[cursor].equals(Integer.toString(docId))) return;
-      MAIN.removeCallbacks(timeout);
-      if (!prefs.edit().putInt("cursor", cursor + 1).commit()) {
-        running = false; inFlight = false; status = "진행 기록 저장 실패"; return;
-      }
-      cursor++; inFlight = false;
-      status = "Reader 열람 완료 (캐시 저장 여부 미검증)";
-      if (!running || cursor == ids.length) { running = false; return; }
-      // Let the original Activity lifecycle finish normally; never force a cache write.
-      if (isReader(reader) && !reader.isFinishing() && !reader.isDestroyed()) {
-        awaitingHost = true;
-        MAIN.postDelayed(hostTimeout, 15000);
-        reader.finish();
-      } else {
-        running = false; status = "Reader 화면 전환 미확인 · 계속 버튼으로 재개";
+      if(!current(docId))return;
+      completedReader=new WeakReference<>(reader);
+      gate.reader(docId,gate.generation());
+      LocalPdfs.log("QUEUE_READER_READY doc="+docId);
+      // Existing-cache reads do not run PdfDownloadWorker. Validate the same file
+      // returned by the original reader, then use the common completion function.
+      checkCache(docId,"reader-cache");
+      completeIfReady(docId);
+    });
+  }
+
+  static void onCacheCompleted(int docId) {
+    MAIN.post(() -> {
+      if(!current(docId))return;
+      LocalPdfs.log("QUEUE_WORKER_COMPLETE doc="+docId);
+      checkCache(docId,"worker-success");
+    });
+  }
+
+  private static boolean current(int id) {
+    return enabled && inFlight && cursor<ids.length && ids[cursor].equals(Integer.toString(id));
+  }
+
+  private static void checkCache(int docId,String origin) {
+    final long token=gate.generation();
+    CHECKER.execute(() -> {
+      try {
+        // Verified in classes4.dex: this is the same lookup PDFViewFragment.N0 uses.
+        Class<?> lookup=Class.forName("vd6",false,app.getClassLoader());
+        File content=(File)lookup.getMethod("r",int.class,Context.class).invoke(null,docId,app);
+        long bytes=CacheFiles.checkedLength(content);
+        MAIN.post(() -> {
+          if(!current(docId)||!gate.cache(docId,token))return;
+          LocalPdfs.log("QUEUE_CACHE_CONFIRMED doc="+docId+" bytes="+bytes+" source="+origin);
+          completeIfReady(docId);
+        });
+      }catch(Exception error){
+        MAIN.post(() -> {
+          if(!current(docId)||!gate.matches(docId,token))return;
+          status="캐시 완료 확인 대기 · 로그 확인";
+          LocalPdfs.error("QUEUE_CACHE_CHECK doc="+docId,error);
+        });
       }
     });
   }
 
+  private static void completeIfReady(int docId) {
+    if(!current(docId)||!gate.ready())return;
+    if(!prefs.edit().putInt("cursor",cursor+1).commit()) {
+      MAIN.removeCallbacks(timeout); gate.cancel();
+      running=false; inFlight=false; status="진행 기록 저장 실패"; return;
+    }
+    gate.finish(); MAIN.removeCallbacks(timeout);
+    cursor++; inFlight=false;
+    LocalPdfs.log("QUEUE_COMPLETE doc="+docId+" nextCursor="+cursor);
+    status="원본 캐시 확인 완료";
+    if(!running||cursor==ids.length){running=false;return;}
+    awaitingHost=true;
+    MAIN.post(OfflineReadQueue::next);
+  }
+
+  /** Start the next public reader request first; no finish -> onResumed event chain. */
+  private static void next() {
+    if(!running||!awaitingHost||inFlight)return;
+    Activity host=resumed.get();
+    if(host==null||host.isFinishing()||host.isDestroyed()) {
+      status="앱 화면으로 돌아오시면 다음 문서를 엽니다.";return;
+    }
+    Activity previous=completedReader.get();
+    awaitingHost=false;
+    openCurrent(host);
+    if(inFlight && isReader(previous) && !previous.isFinishing() && !previous.isDestroyed()) {
+      try { previous.finish(); }
+      catch(RuntimeException error){LocalPdfs.error("QUEUE_READER_FINISH",error);}
+    }
+  }
+
   private static void pause() {
-    MAIN.removeCallbacks(hostTimeout);
     running = false; awaitingHost = false;
     status = inFlight ? "현재 열람 완료 후 일시정지" : "일시정지";
   }
 
   private static void stop() {
-    MAIN.removeCallbacks(hostTimeout);
+    gate.cancel();
     running = false; awaitingHost = false; inFlight = false;
     MAIN.removeCallbacks(timeout); status = "중지 · 현재 순번 유지";
   }
@@ -168,7 +229,7 @@ final class OfflineReadQueue {
     TextView count = new TextView(host); count.setTextSize(22);
     ProgressBar progress = new ProgressBar(host, null, android.R.attr.progressBarStyleHorizontal);
     TextView current = new TextView(host), detail = new TextView(host), note = new TextView(host);
-    note.setText("원본 Reader 열람 완료만 집계합니다. 캐시 저장·유효기간 및 로그인 권한은 원본 앱이 관리합니다.");
+    note.setText("원본 캐시 파일과 Reader 완료를 확인한 뒤 다음 문서를 엽니다. 완료 순번은 재시작 후에도 유지됩니다.");
     layout.addView(count); layout.addView(progress); layout.addView(current);
     layout.addView(detail); layout.addView(note);
     AlertDialog dialog = new AlertDialog.Builder(host).setTitle("오프라인 열람 진행 상황")
@@ -199,3 +260,4 @@ final class OfflineReadQueue {
     dialog.show(); refresh.run();
   }
 }
+
