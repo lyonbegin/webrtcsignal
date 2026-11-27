@@ -2,7 +2,7 @@ package com.hitel.scribdlocal;
 
 /** One request, two independent facts; accessed only on the main thread. */
 final class CompletionGate {
-  private long generation;
+  private volatile long generation;
   private int documentId;
   private boolean active, cached, loaded;
 

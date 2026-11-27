@@ -26,7 +26,7 @@ import java.util.concurrent.Executors;
 final class OfflineReadQueue {
   private static final Handler MAIN = new Handler(Looper.getMainLooper());
   private static final String PREF = "hitel_offline_read_queue_v1";
-  private static final long TIMEOUT_MS = 90000;
+  private static final long TIMEOUT_MS = 30000;
   private static final int EXPECTED = 7074;
   private static SharedPreferences prefs;
   private static Context app;
@@ -41,10 +41,7 @@ final class OfflineReadQueue {
   private static WeakReference<Activity> completedReader = new WeakReference<>(null);
   private static final Runnable timeout = () -> {
     if (!inFlight) return;
-    running = false; inFlight = false; awaitingHost = false;
-    gate.cancel();
-    status = "캐시·Reader 완료 미확인 · 현재 순번 유지 · 로그 확인";
-    LocalPdfs.log("QUEUE_TIMEOUT cursor="+cursor);
+    skipCurrent("timeout");
   };
 
   static void init(Context app) {
@@ -124,10 +121,8 @@ final class OfflineReadQueue {
     LocalPdfs.log("QUEUE_OPEN cursor="+cursor+" doc="+ids[cursor]+" host="+host.getClass().getSimpleName());
     try { host.startActivity(intent); }
     catch (RuntimeException error) {
-      MAIN.removeCallbacks(timeout); running = false; inFlight = false;
-      gate.cancel();
       LocalPdfs.error("QUEUE_OPEN_FAIL",error);
-      status = "원본 Reader 실행 실패 · 현재 순번 유지";
+      skipCurrent("reader-open-failed");
     }
   }
 
@@ -172,8 +167,8 @@ final class OfflineReadQueue {
       }catch(Exception error){
         MAIN.post(() -> {
           if(!current(docId)||!gate.matches(docId,token))return;
-          status="캐시 완료 확인 대기 · 로그 확인";
           LocalPdfs.error("QUEUE_CACHE_CHECK doc="+docId,error);
+          skipCurrent("cache-check-failed");
         });
       }
     });
@@ -192,6 +187,33 @@ final class OfflineReadQueue {
     if(!running||cursor==ids.length){running=false;return;}
     awaitingHost=true;
     MAIN.post(OfflineReadQueue::next);
+  }
+
+  static void onUnavailable() {
+    final long token=gate.generation();
+    MAIN.post(() -> {if(gate.generation()==token)skipCurrent("title-unavailable");});
+  }
+
+  static void onDocumentError(int docId) {
+    final long token=gate.generation();
+    MAIN.post(() -> {
+      if(gate.generation()==token&&current(docId))skipCurrent("document-error");
+    });
+  }
+
+  private static void skipCurrent(String reason) {
+    if(!enabled||!running||!inFlight||cursor>=ids.length)return;
+    String id=ids[cursor];
+    // Skipped documents are recorded separately; they are not marked as saved.
+    boolean persisted=prefs.edit().putInt("cursor",cursor+1)
+      .putString("skipped_"+id,reason).commit();
+    MAIN.removeCallbacks(timeout);gate.cancel();inFlight=false;cursor++;
+    LocalPdfs.log("QUEUE_SKIP doc="+id+" reason="+reason+" nextCursor="+cursor+" persisted="+persisted);
+    status="오류 항목 건너뜀 · 다음 문서 진행";
+    Activity host=resumed.get();
+    if(isReader(host))completedReader=new WeakReference<>(host);
+    if(cursor>=ids.length){running=false;awaitingHost=false;return;}
+    awaitingHost=true;MAIN.post(OfflineReadQueue::next);
   }
 
   /** Start the next public reader request first; no finish -> onResumed event chain. */

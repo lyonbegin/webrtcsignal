@@ -198,6 +198,12 @@ public final class LocalPdfs {
     try { OfflineReadQueue.onCacheCompleted(documentId); }
     catch(Throwable t){error("CACHE_CALLBACK",t);}
   }
+  public static void onUnavailable(){
+    try { OfflineReadQueue.onUnavailable(); }catch(Throwable t){error("QUEUE_UNAVAILABLE",t);}
+  }
+  public static void onDocumentError(int documentId){
+    try { OfflineReadQueue.onDocumentError(documentId); }catch(Throwable t){error("QUEUE_ERROR",t);}
+  }
   private static void readerLoaded(Object fragment){
     if(!OfflineReadQueue.isEnabled())return;
     try {

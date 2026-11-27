@@ -2,7 +2,7 @@ name: Scribd cache completion next APK
 on:
   push:
     branches: [fix/scribd-cache-next-20261127]
-    paths: ['.github/workflows/scribd-cache-next.yml', 'android/scribdlocal/src/**', 'android/scribdlocal/qa/**', 'android/scribdlocal/*cache_completion.py']
+    paths: ['.github/workflows/scribd-cache-next.yml', 'android/scribdlocal/src/**', 'android/scribdlocal/qa/**', 'android/scribdlocal/*cache_completion.py', 'android/scribdlocal/patch_skip_errors.py']
 permissions:
   contents: write
 jobs:
@@ -43,12 +43,14 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          gh release download scribd-sdk32-usbtest-45996034971-1 -p Scribd_16.24_SDK32_USBTest.apk -D work
-          echo 'd644e8b7cedbb42c2195e259d01dec5973e8f87635b73e0aa0c890f265e7f08a  work/Scribd_16.24_SDK32_USBTest.apk' | sha256sum -c
+          gh release download scribd-cache-next-46015966297-1 -p Scribd_16.24_SDK32_CacheNext.apk -D work
+          echo '8e95b87cd2de14afbdc1d7d533cb583ace67a7884ed2ce92aa4a15cf5b9ebb43  work/Scribd_16.24_SDK32_CacheNext.apk' | sha256sum -c
           gh release download 3.0.10 -R baksmali/smali -p baksmali-3.0.10-fat-release.jar -p smali-3.0.10-fat-release.jar -D work
-          unzip -j work/Scribd_16.24_SDK32_USBTest.apk classes5.dex -d work
+          unzip -j work/Scribd_16.24_SDK32_CacheNext.apk classes.dex classes5.dex -d work
           java -Xmx6g -jar work/baksmali-3.0.10-fat-release.jar d -j 4 -o work/s5 work/classes5.dex
-          python3 android/scribdlocal/patch_cache_completion.py work/s5 | tee work/hook.json
+          java -Xmx6g -jar work/baksmali-3.0.10-fat-release.jar d -j 4 -o work/s1 work/classes.dex
+          python3 android/scribdlocal/patch_skip_errors.py work | tee work/hook.json
+          java -Xmx6g -jar work/smali-3.0.10-fat-release.jar a -a 32 -j 4 -o work/new1.dex work/s1
           java -Xmx6g -jar work/smali-3.0.10-fat-release.jar a -a 32 -j 4 -o work/new5.dex work/s5
           python3 android/scribdlocal/package_cache_completion.py work
       - name: Sign and verify APK
@@ -80,7 +82,7 @@ jobs:
           PY
           trap 'rm -f "$RUNNER_TEMP/cache-next.p12" "$RUNNER_TEMP/cache-next-envelope.json"' EXIT
           bt=$(find "$ANDROID_HOME/build-tools" -mindepth 1 -maxdepth 1 -type d | sort -V | tail -1)
-          apk=work/Scribd_16.24_SDK32_CacheNext.apk
+          apk=work/Scribd_16.24_SDK32_CacheNext_Skip.apk
           "$bt/zipalign" -P 16 -f 4 work/unsigned.apk work/aligned.apk
           "$bt/apksigner" sign --ks "$RUNNER_TEMP/cache-next.p12" --ks-key-alias scribd-local --ks-pass pass:android --key-pass pass:android --out "$apk" work/aligned.apk
           "$bt/apksigner" verify --verbose --print-certs "$apk" | tee work/signature.txt
@@ -93,8 +95,8 @@ jobs:
         run: |
           set -euo pipefail
           tag="scribd-cache-next-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
-          gh release create "$tag" --target "$GITHUB_SHA" --title "Scribd SDK32 cache completion next" --notes-file android/scribdlocal/CACHE_NEXT.md work/Scribd_16.24_SDK32_CacheNext.apk work/tests.txt work/validation.json work/hook.json work/signature.txt work/apk-sha256.txt
+          gh release create "$tag" --target "$GITHUB_SHA" --title "Scribd SDK32 cache completion next" --notes-file android/scribdlocal/CACHE_NEXT.md work/Scribd_16.24_SDK32_CacheNext_Skip.apk work/tests.txt work/validation.json work/hook.json work/signature.txt work/apk-sha256.txt
           mkdir work/recheck
-          gh release download "$tag" -p Scribd_16.24_SDK32_CacheNext.apk -D work/recheck
-          cmp work/Scribd_16.24_SDK32_CacheNext.apk work/recheck/Scribd_16.24_SDK32_CacheNext.apk
-          echo "APK_URL=https://github.com/$GITHUB_REPOSITORY/releases/download/$tag/Scribd_16.24_SDK32_CacheNext.apk"
+          gh release download "$tag" -p Scribd_16.24_SDK32_CacheNext_Skip.apk -D work/recheck
+          cmp work/Scribd_16.24_SDK32_CacheNext_Skip.apk work/recheck/Scribd_16.24_SDK32_CacheNext_Skip.apk
+          echo "APK_URL=https://github.com/$GITHUB_REPOSITORY/releases/download/$tag/Scribd_16.24_SDK32_CacheNext_Skip.apk"
