@@ -201,6 +201,14 @@ public final class LocalPdfs {
   public static void onUnavailable(){
     try { OfflineReadQueue.onUnavailable(); }catch(Throwable t){error("QUEUE_UNAVAILABLE",t);}
   }
+  public static void onReaderMessage(Object message){
+    if(!(message instanceof Enum))return;
+    String name=((Enum<?>)message).name();
+    if(name.equals("DEEPLINK_DOCUMENT_DELETED")||name.equals("READER_FAILED_TO_LOAD")||
+       name.equals("SOMETHING_WENT_WRONG")||name.equals("REDOWNLOADING_FAILURE")||
+       name.equals("UNLOCK_GENERIC_ERROR")||name.startsWith("DOCUMENT_REDEEM_")&&name.endsWith("FAILURE"))
+      onUnavailable();
+  }
   public static void onDocumentError(int documentId){
     try { OfflineReadQueue.onDocumentError(documentId); }catch(Throwable t){error("QUEUE_ERROR",t);}
   }

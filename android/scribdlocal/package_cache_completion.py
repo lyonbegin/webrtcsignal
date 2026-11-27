@@ -5,7 +5,7 @@ work=Path(sys.argv[1])
 base=work/'Scribd_16.24_SDK32_CacheNext.apk'
 expected='8e95b87cd2de14afbdc1d7d533cb583ace67a7884ed2ce92aa4a15cf5b9ebb43'
 assert hashlib.sha256(base.read_bytes()).hexdigest()==expected
-replacement={'classes.dex':(work/'new1.dex').read_bytes(),'classes5.dex':(work/'new5.dex').read_bytes(),
+replacement={'classes5.dex':(work/'new5.dex').read_bytes(),
              'classes9.dex':(work/'dex/classes.dex').read_bytes()}
 for name,data in replacement.items():
     assert data[:4]==b'dex\n'
@@ -13,7 +13,6 @@ for name,data in replacement.items():
 with zipfile.ZipFile(base) as original,zipfile.ZipFile(work/'unsigned.apk','w') as output:
     assert replacement.keys()<=set(original.namelist())
     assert replacement['classes5.dex'][:8]==original.read('classes5.dex')[:8]
-    assert replacement['classes.dex'][:8]==original.read('classes.dex')[:8]
     for entry in original.infolist():
         name=entry.filename
         if re.match(r'^META-INF/(?:MANIFEST\.MF|[^/]+\.(?:SF|RSA|DSA|EC))$',name,re.I):continue

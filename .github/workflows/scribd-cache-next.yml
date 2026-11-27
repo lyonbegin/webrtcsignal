@@ -46,11 +46,9 @@ jobs:
           gh release download scribd-cache-next-46015966297-1 -p Scribd_16.24_SDK32_CacheNext.apk -D work
           echo '8e95b87cd2de14afbdc1d7d533cb583ace67a7884ed2ce92aa4a15cf5b9ebb43  work/Scribd_16.24_SDK32_CacheNext.apk' | sha256sum -c
           gh release download 3.0.10 -R baksmali/smali -p baksmali-3.0.10-fat-release.jar -p smali-3.0.10-fat-release.jar -D work
-          unzip -j work/Scribd_16.24_SDK32_CacheNext.apk classes.dex classes5.dex -d work
+          unzip -j work/Scribd_16.24_SDK32_CacheNext.apk classes5.dex -d work
           java -Xmx6g -jar work/baksmali-3.0.10-fat-release.jar d -j 4 -o work/s5 work/classes5.dex
-          java -Xmx6g -jar work/baksmali-3.0.10-fat-release.jar d -j 4 -o work/s1 work/classes.dex
           python3 android/scribdlocal/patch_skip_errors.py work | tee work/hook.json
-          java -Xmx6g -jar work/smali-3.0.10-fat-release.jar a -a 25 -j 4 -o work/new1.dex work/s1
           java -Xmx6g -jar work/smali-3.0.10-fat-release.jar a -a 32 -j 4 -o work/new5.dex work/s5
           python3 android/scribdlocal/package_cache_completion.py work
       - name: Sign and verify APK

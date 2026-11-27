@@ -1,9 +1,13 @@
 from pathlib import Path
 import re,sys,json
 work=Path(sys.argv[1]); changed=[]
-p=work/'s1/l5b.smali';s=p.read_text();needle='    const p0, 0x7f13020d'
-assert s.count(needle)==1
-s=s.replace(needle,'    invoke-static {}, Lcom/hitel/scribdlocal/LocalPdfs;->onUnavailable()V\n\n'+needle);p.write_text(s);changed.append(str(p))
+for presenter in ['DefaultEphemeralMessagePresenter','DefaultDismissibleMessagePresenter']:
+ p=work/('s5/com/scribd/presentationia/messages/'+presenter+'.smali');s=p.read_text()
+ call='invoke-static {v4, v0, p1}, Ll5b;->J(Lxob;Landroidx/fragment/app/FragmentActivity;Landroid/os/Bundle;)Ljava/lang/String;'
+ assert s.count(call)==1
+ at=s.index('move-result-object p1',s.index(call))+len('move-result-object p1')
+ s=s[:at]+'\n    invoke-static {v4}, Lcom/hitel/scribdlocal/LocalPdfs;->onReaderMessage(Ljava/lang/Object;)V\n'+s[at:]
+ p.write_text(s);changed.append(str(p))
 p=work/'s5/bzc.smali';s=p.read_text()
 m=re.search(r'(?ms)^\.method public final onDocumentLoadFailed\(Ljava/lang/Throwable;\)V\n.*?^\.end method',s);assert m
 needle='    iget v0, p0, Lcom/scribd/app/viewer/DocumentViewFragment;->H:I'
