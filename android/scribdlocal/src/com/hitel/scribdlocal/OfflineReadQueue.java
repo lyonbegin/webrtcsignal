@@ -29,13 +29,19 @@ final class OfflineReadQueue {
   private static String[] ids = new String[0];
   private static int cursor;
   private static volatile boolean enabled;
-  private static boolean running, inFlight, awaitingHost, paused;
+  private static boolean running, inFlight, awaitingHost;
   private static String status = "목록을 선택해 주세요.";
   private static WeakReference<Activity> resumed = new WeakReference<>(null);
   private static final Runnable timeout = () -> {
     if (!inFlight) return;
-    running = false; inFlight = false; awaitingHost = false; paused = true;
+    running = false; inFlight = false; awaitingHost = false;
     status = "열람 완료 미확인 · 현재 순번 유지 · 로그인/네트워크/권한 상태 확인";
+  };
+
+  private static final Runnable hostTimeout = () -> {
+    if (!awaitingHost) return;
+    running = false; awaitingHost = false;
+    status = "다음 화면 복귀 미확인 · 계속 버튼으로 재개";
   };
 
   static void init(Context app) {
@@ -50,9 +56,10 @@ final class OfflineReadQueue {
   static boolean isEnabled() { return enabled; }
 
   static void onResumed(Activity host) {
-    if (!host.getClass().getName().startsWith("com.scribd.app.")) return;
+    if (!host.getClass().getName().startsWith("com.scribd.app.") || host.getClass().getName().contains("Splash")) return;
     resumed = new WeakReference<>(host);
     if (running && awaitingHost && !isReader(host)) {
+      MAIN.removeCallbacks(hostTimeout);
       awaitingHost = false;
       MAIN.post(() -> openCurrent(host));
     }
@@ -64,32 +71,6 @@ final class OfflineReadQueue {
 
   private static boolean isReader(Activity host) {
     return host != null && host.getClass().getSimpleName().equals("DocumentViewActivity");
-  }
-
-  static int importList(Context context, Uri uri) throws Exception {
-    LinkedHashSet<String> unique = new LinkedHashSet<>();
-    int rows = 0;
-    try (InputStream in = context.getContentResolver().openInputStream(uri)) {
-      if (in == null) throw new java.io.IOException("Cannot open list");
-      try (BufferedReader br = new BufferedReader(new InputStreamReader(in, StandardCharsets.UTF_8))) {
-        String line;
-        while ((line = br.readLine()) != null) {
-          if (line.trim().isEmpty()) continue;
-          String[] cols = line.replace("\ufeff", "").split("\t", -1);
-          if (cols.length < 4 || !cols[3].trim().matches("[1-9][0-9]{0,9}")) continue;
-          long id = Long.parseLong(cols[3].trim());
-          if (id > Integer.MAX_VALUE) throw new java.io.IOException("ID out of range");
-          rows++;
-          if (!unique.add(Long.toString(id))) throw new java.io.IOException("Duplicate ID");
-        }
-      }
-    }
-    if (rows != EXPECTED || unique.size() != EXPECTED)
-      throw new java.io.IOException("Expected " + EXPECTED + " unique IDs, got " + unique.size());
-    final String raw = android.text.TextUtils.join("\n", unique);
-    if (!prefs.getString("ids", "").equals(raw))
-      throw new java.io.IOException("New list must be imported through confirmed setup");
-    return rows;
   }
 
   static void importConfirmed(Context context, Uri uri) throws Exception {
@@ -121,7 +102,7 @@ final class OfflineReadQueue {
     if (!prefs.edit().putBoolean("enabled", true).commit()) {
       status = "오프라인 모드 저장 실패"; return;
     }
-    enabled = true; running = true; paused = false; awaitingHost = false;
+    enabled = true; running = true; awaitingHost = false;
     openCurrent(host);
   }
 
@@ -129,7 +110,7 @@ final class OfflineReadQueue {
     if (!running || inFlight) return;
     if (cursor >= ids.length) { running = false; status = "열람 목록 완료"; return; }
     if (host == null || host.isFinishing() || host.isDestroyed()) {
-      running = false; paused = true; status = "화면 재개 필요"; return;
+      running = false; status = "화면 재개 필요"; return;
     }
     // Public reader navigation only. The original app decides whether content is available.
     Intent intent = new Intent(Intent.ACTION_VIEW, Uri.parse("https://www.scribd.com/read/" + ids[cursor]));
@@ -140,7 +121,7 @@ final class OfflineReadQueue {
     MAIN.postDelayed(timeout, TIMEOUT_MS);
     try { host.startActivity(intent); }
     catch (RuntimeException error) {
-      MAIN.removeCallbacks(timeout); running = false; inFlight = false; paused = true;
+      MAIN.removeCallbacks(timeout); running = false; inFlight = false;
       status = "원본 Reader 실행 실패 · 현재 순번 유지";
     }
   }
@@ -151,7 +132,7 @@ final class OfflineReadQueue {
           !ids[cursor].equals(Integer.toString(docId))) return;
       MAIN.removeCallbacks(timeout);
       if (!prefs.edit().putInt("cursor", cursor + 1).commit()) {
-        running = false; inFlight = false; paused = true; status = "진행 기록 저장 실패"; return;
+        running = false; inFlight = false; status = "진행 기록 저장 실패"; return;
       }
       cursor++; inFlight = false;
       status = "Reader 열람 완료 (캐시 저장 여부 미검증)";
@@ -159,20 +140,23 @@ final class OfflineReadQueue {
       // Let the original Activity lifecycle finish normally; never force a cache write.
       if (isReader(reader) && !reader.isFinishing() && !reader.isDestroyed()) {
         awaitingHost = true;
+        MAIN.postDelayed(hostTimeout, 15000);
         reader.finish();
       } else {
-        running = false; paused = true; status = "Reader 화면 전환 미확인 · 계속 버튼으로 재개";
+        running = false; status = "Reader 화면 전환 미확인 · 계속 버튼으로 재개";
       }
     });
   }
 
   private static void pause() {
-    running = false; awaitingHost = false; paused = true;
+    MAIN.removeCallbacks(hostTimeout);
+    running = false; awaitingHost = false;
     status = inFlight ? "현재 열람 완료 후 일시정지" : "일시정지";
   }
 
   private static void stop() {
-    running = false; awaitingHost = false; inFlight = false; paused = true;
+    MAIN.removeCallbacks(hostTimeout);
+    running = false; awaitingHost = false; inFlight = false;
     MAIN.removeCallbacks(timeout); status = "중지 · 현재 순번 유지";
   }
 
