@@ -1,4 +1,4 @@
-name: Scribd SDK32 original emulator
+name: Scribd SDK32 supplied test APK emulator
 on:
   push:
     branches: [test/scribd-original-sdk32-emulator-20261127]
@@ -13,7 +13,7 @@ jobs:
     env:
       GH_TOKEN: ${{ github.token }}
       PKG: com.scribd.app.reader0.docs
-      EXPECTED_SHA: 44069da1f308bdaa00edee7b031a1a8408dac02c281b36fe9d17e05ef4874909
+      EXPECTED_SHA: 1a9e0893ac5cc8af7cb91bf9c2e3852157421c9a8f4207e7d41ca2b14a889d43
     steps:
       - name: Initialize milestone event emitter
         shell: bash
@@ -52,39 +52,32 @@ jobs:
           PY
           chmod 700 "$RUNNER_TEMP/scribd-milestone"
           "$RUNNER_TEMP/scribd-milestone" RUN_STARTED started
-      - name: Locate unchanged private original
+      - name: Locate user-provided SDK32 test APK
         id: input
         shell: bash
         env:
-          ORIGINAL_URL: ${{ secrets.SCRIBD_ORIGINAL_XAPK_URL }}
+          TEST_APK_URL: ${{ secrets.SCRIBD_SDK32_TEST_APK_URL }}
         run: |
           set -euo pipefail
           mkdir -p source evidence
           test "$(gh repo view "$GITHUB_REPOSITORY" --json visibility --jq .visibility)" = PRIVATE
-          asset=$(gh api --paginate "repos/$GITHUB_REPOSITORY/releases?per_page=100" --jq '.[] | .assets[] | select(.name=="Scribd_+300M++documents_16.24_APKPure.xapk") | .id' | head -n1 || true)
+          asset=$(gh api --paginate "repos/$GITHUB_REPOSITORY/releases?per_page=100" --jq '.[] | .assets[] | select(.name=="Scribd_16.24_Local_PDF_Test.apk") | .id' | head -n1 || true)
           if [[ -n "$asset" ]]; then
-            gh api -H 'Accept: application/octet-stream' "repos/$GITHUB_REPOSITORY/releases/assets/$asset" > source/original.xapk
-          elif [[ -n "$ORIGINAL_URL" ]]; then
-            curl -fsSL --max-time 180 "$ORIGINAL_URL" -o source/original.xapk
+            gh api -H 'Accept: application/octet-stream' "repos/$GITHUB_REPOSITORY/releases/assets/$asset" > source/test.apk
+          elif [[ -n "$TEST_APK_URL" ]]; then
+            curl -fsSL --max-time 180 "$TEST_APK_URL" -o source/test.apk
           else
-            echo 'BLOCKED_ORIGINAL_XAPK_NOT_AVAILABLE' | tee evidence/status.txt
+            echo 'BLOCKED_SDK32_TEST_APK_NOT_IN_RUNNER' | tee evidence/status.txt
             exit 1
           fi
-          echo "$EXPECTED_SHA  source/original.xapk" | sha256sum -c | tee evidence/hash.txt
-          python3 - <<'PY'
-          import pathlib, zipfile, shutil
-          dst=pathlib.Path('source/splits')
-          dst.mkdir()
-          with zipfile.ZipFile('source/original.xapk') as z:
-              for i in z.infolist():
-                  n=pathlib.PurePosixPath(i.filename).name
-                  if not n.endswith('.apk'): continue
-                  if any(x in n for x in ('x86','armeabi_v7a','armeabi-v7a')): continue
-                  with z.open(i) as r, (dst/n).open('xb') as w:
-                      shutil.copyfileobj(r,w)
-                  print('ORIGINAL_SPLIT',n)
-          assert list(dst.glob('*.apk'))
-          PY
+          echo "$EXPECTED_SHA  source/test.apk" | sha256sum -c | tee evidence/hash.txt
+          python3 -m zipfile -t source/test.apk
+          sdk_build="$(find "$ANDROID_HOME/build-tools" -mindepth 1 -maxdepth 1 -type d | sort -V | tail -1)"
+          "$sdk_build/apksigner" verify --print-certs source/test.apk > evidence/signature.txt
+          "$sdk_build/aapt" dump badging source/test.apk > evidence/badging.txt
+          grep -F "package: name='com.scribd.app.reader0.docs' versionCode='6351801' versionName='16.24'" evidence/badging.txt
+          grep -Fx "sdkVersion:'32'" evidence/badging.txt
+          echo SDK32_TEST_APK_VERIFIED | tee evidence/status.txt
       - name: Report input result
         if: always()
         env:
@@ -96,7 +89,7 @@ jobs:
           fi
       - name: Enable KVM
         run: sudo chmod a+rw /dev/kvm
-      - name: Install stock app without modification or resigning
+      - name: Install supplied SDK32 test APK without further modification
         id: emulator
         env:
           MILESTONE_WEBHOOK_URL: ${{ secrets.SCRIBD_MILESTONE_WEBHOOK_URL }}
@@ -117,7 +110,8 @@ jobs:
             grep -F arm64-v8a evidence/abi.txt
             grep -F libndk_translation.so evidence/native-bridge.txt
             "$RUNNER_TEMP/scribd-milestone" EMULATOR_NATIVE_BRIDGE success
-            adb install-multiple source/splits/*.apk | tee evidence/install.txt
+            adb install source/test.apk | tee evidence/install.txt
+            grep -Fx Success evidence/install.txt
             adb shell dumpsys package "$PKG" | grep -E 'versionCode=|versionName=|minSdk=|targetSdk=' | tee evidence/package.txt
             grep -F 'versionCode=6351801' evidence/package.txt
             grep -F 'versionName=16.24' evidence/package.txt
@@ -128,7 +122,7 @@ jobs:
             adb shell pidof "$PKG" | tee evidence/pid.txt
             adb shell dumpsys activity activities | grep -E 'mResumedActivity|topResumedActivity' | tee evidence/activity.txt
             adb exec-out screencap -p > evidence/prelogin.png
-            echo STOCK_INSTALL_AND_LAUNCH_CHECKED | tee evidence/status.txt
+            echo SDK32_TEST_INSTALL_AND_LAUNCH_CHECKED | tee evidence/status.txt
             "$RUNNER_TEMP/scribd-milestone" APP_LAUNCH_CHECKED success
       - name: Report emulator result
         if: always()
@@ -143,7 +137,7 @@ jobs:
         if: always()
         shell: bash
         run: |
-          for f in evidence/status.txt evidence/hash.txt evidence/api.txt evidence/abi.txt evidence/native-bridge.txt evidence/install.txt evidence/package.txt evidence/pid.txt evidence/activity.txt evidence/milestones.jsonl; do
+          for f in evidence/status.txt evidence/hash.txt evidence/signature.txt evidence/badging.txt evidence/api.txt evidence/abi.txt evidence/native-bridge.txt evidence/install.txt evidence/package.txt evidence/pid.txt evidence/activity.txt evidence/milestones.jsonl; do
             if [[ -f "$f" ]]; then
               printf '\n### %s\n\n' "$f" >> "$GITHUB_STEP_SUMMARY"
               sed 's/^/    /' "$f" >> "$GITHUB_STEP_SUMMARY"
