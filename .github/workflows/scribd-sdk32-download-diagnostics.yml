@@ -1,0 +1,100 @@
+name: Verify Scribd SDK32 download diagnostics
+on:
+  push:
+    branches: [fix/scribd-sdk32-download-error-20261127]
+    paths: ['android/scribdlocal/**', '.github/workflows/scribd-sdk32-download-diagnostics.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Obtain exact SDK32 input
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mkdir -p work
+          gh release download scribd-sdk32-user-test-input-20261127 -R "$GITHUB_REPOSITORY" -p Scribd_16.24_Local_PDF_Test.apk -D work
+          echo '1a9e0893ac5cc8af7cb91bf9c2e3852157421c9a8f4207e7d41ca2b14a889d43  work/Scribd_16.24_Local_PDF_Test.apk' | sha256sum -c
+          python3 - <<'PY'
+          import pathlib, zipfile
+          with zipfile.ZipFile('work/Scribd_16.24_Local_PDF_Test.apk') as apk:
+              for name in apk.namelist():
+                  if name.endswith('.dex'):
+                      print('INPUT_DEX', name, apk.read(name)[:8])
+              pathlib.Path('work/classes5.dex').write_bytes(apk.read('classes5.dex'))
+          PY
+      - name: Resolve smali build tools
+        run: |
+          cat > work/pom.xml <<'XML'
+          <project xmlns="http://maven.apache.org/POM/4.0.0">
+          <modelVersion>4.0.0</modelVersion><groupId>com.hitel</groupId><artifactId>scribd-check</artifactId><version>1</version>
+          <repositories><repository><id>google</id><url>https://dl.google.com/dl/android/maven2/</url></repository></repositories>
+          <dependencies>
+          <dependency><groupId>com.android.tools.smali</groupId><artifactId>smali</artifactId><version>3.0.10</version></dependency>
+          <dependency><groupId>com.android.tools.smali</groupId><artifactId>baksmali</artifactId><version>3.0.10</version></dependency>
+          </dependencies></project>
+          XML
+          mvn -q -f work/pom.xml dependency:copy-dependencies -DoutputDirectory="$PWD/work/jars"
+      - name: Apply and verify the exception hook
+        run: |
+          java -cp 'work/jars/*' com.android.tools.smali.baksmali.Main disassemble work/classes5.dex -o work/smali
+          cp work/smali/go6.smali work/go6-before.smali
+          python3 android/scribdlocal/patch_download_errors.py work/smali
+          cp work/smali/go6.smali work/go6-after.smali
+          if python3 android/scribdlocal/patch_download_errors.py work/smali > work/reapply.txt 2>&1; then
+            echo "ERROR: duplicate hook was accepted"; exit 1
+          fi
+          cmp work/go6-after.smali work/smali/go6.smali
+          java -cp 'work/jars/*' com.android.tools.smali.smali.Main assemble --api 32 work/smali -o work/classes5-patched.dex
+          java -cp 'work/jars/*' com.android.tools.smali.baksmali.Main disassemble work/classes5-patched.dex -o work/roundtrip
+          diff -qr work/smali work/roundtrip
+          echo SDK32_EXCEPTION_HOOK_ROUNDTRIP_VERIFIED
+      - name: Compile the SDK32 helpers
+        run: |
+          sdk_root="$ANDROID_HOME"
+          sdkmanager "platforms;android-35" "build-tools;35.0.0" >/dev/null
+          mkdir -p work/java work/dex
+          javac -source 8 -target 8 -encoding UTF-8 -cp "$sdk_root/platforms/android-35/android.jar" -d work/java android/scribdlocal/src/com/hitel/scribdlocal/*.java
+          find work/java -name '*.class' > work/classes.txt
+          "$sdk_root/build-tools/35.0.0/d8" --min-api 32 --lib "$sdk_root/platforms/android-35/android.jar" --output work/dex @work/classes.txt
+          python3 - <<'PY'
+          from pathlib import Path
+          for name in ['work/classes5-patched.dex', 'work/dex/classes.dex']:
+              magic=Path(name).read_bytes()[:8]
+              assert magic in [b'dex\n035\0',b'dex\n037\0',b'dex\n038\0',b'dex\n039\0'],(name,magic)
+              print('SDK32_OUTPUT_DEX',name,magic)
+          PY
+          echo SDK32_HELPERS_COMPILED
+      - name: Check diagnostic message redaction
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          source=Path('android/scribdlocal/src/com/hitel/scribdlocal/LocalPdfs.java').read_text()
+          start=source.index('  private static String safeDownloadMessage(')
+          end=source.index('\n  private static Uri publish', start)
+          method=source[start:end]
+          test=r'''
+          public static void main(String[] args) {
+            String original="token=secretvalue password:abc https://example.test/?token=private\r\n";
+            String safe=safeDownloadMessage(original);
+            for(String forbidden:new String[]{"secretvalue","abc","example.test","private","\r","\n"})
+              if(safe.contains(forbidden))throw new AssertionError(forbidden);
+            if(!safeDownloadMessage("Access token expired (10008)").contains("10008"))
+              throw new AssertionError("Lost server error code");
+            if(safeDownloadMessage(new String(new char[1000]).replace('\0','!')).length()!=600)
+              throw new AssertionError("Message length");
+            System.out.println("SDK32_DIAGNOSTIC_REDACTION_VERIFIED");
+          }
+          '''
+          Path('work/MessageCheck.java').write_text('public class MessageCheck {\n'+method+test+'\n}')
+          PY
+          javac work/MessageCheck.java
+          java -cp work MessageCheck

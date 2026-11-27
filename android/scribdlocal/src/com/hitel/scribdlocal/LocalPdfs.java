@@ -153,6 +153,45 @@ public final class LocalPdfs {
       synchronized(ACTIVE){ACTIVE.remove(source.id);}error("SAVE_SETUP",t);
     }
   }
+  /** Records handled download failures before the worker translates them for the UI. */
+  public static void downloadFailure(Throwable failure,int documentId){
+    try{
+      if(failure==null)return;
+      log("DOWNLOAD_FAILURE doc="+documentId+" exception="+failure.getClass().getName());
+      if("e60".equals(failure.getClass().getName())){
+        Object information=failure.getClass().getField("a").get(failure);
+        Class<?> type=information.getClass();
+        log("DOWNLOAD_API doc="+documentId+" http="+type.getField("c").getInt(information)
+            +" category="+type.getField("a").getInt(information));
+        Object serverError=type.getField("e").get(information);
+        if(serverError!=null){
+          Object code=serverError.getClass().getMethod("getCode").invoke(serverError);
+          log("DOWNLOAD_SERVER doc="+documentId+" code="+String.valueOf(code));
+          for(String getter:new String[]{"getMessage","getErrorMessage","getDescription"}){
+            try{
+              Object message=serverError.getClass().getMethod(getter).invoke(serverError);
+              if(message instanceof String && !((String)message).isEmpty())
+                log("DOWNLOAD_SERVER doc="+documentId+" "+getter+"="+safeDownloadMessage((String)message));
+            }catch(NoSuchMethodException ignored){}
+          }
+        }else log("DOWNLOAD_SERVER doc="+documentId+" parsed_error=absent");
+      }else{
+        String message=failure.getMessage();
+        if(message!=null)log("DOWNLOAD_FAILURE doc="+documentId+" message="+safeDownloadMessage(message));
+      }
+    }catch(Throwable diagnosticFailure){
+      // Diagnostic failures must never change the original worker's result.
+      try{log("DOWNLOAD_DIAGNOSTIC_FAILURE "+diagnosticFailure.getClass().getName());}
+      catch(Throwable ignored){}
+    }
+  }
+  private static String safeDownloadMessage(String text){
+    String safe=text.replaceAll("https?://[^\\s]+","[URL]")
+        .replaceAll("(?i)(bearer|token|password|cookie|authorization|uahk|secret|api_key)[\\s\\\"':=]+[^\\s,;\\\"'}]+","$1=[REDACTED]")
+        .replaceAll("[A-Za-z0-9_+/=-]{24,}","[REDACTED]")
+        .replaceAll("[\\r\\n]"," ");
+    return safe.substring(0,Math.min(safe.length(),600));
+  }
   private static Uri publish(Source source,File file)throws Exception{
     SharedPreferences prefs=app.getSharedPreferences(PREFS,0);
     String previous=prefs.getString("doc_"+source.id,null);

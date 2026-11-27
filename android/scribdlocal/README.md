@@ -19,3 +19,11 @@ Build: Android SDK 35 platform/build tools, OpenJDK 17, baksmali/smali 3.0.10, A
 Signing: independent persistent test certificate, alias `scribd-local`, PKCS12. The signing file is kept separately in the user's private files, not committed. The store/key password for this development-only key is `android`. This cannot update an official Scribd-signed installation. Do not uninstall existing installations or discard app data automatically.
 
 Validation: Java compilation, DEX assembly, manifest/package metadata, signature and ZIP alignment only. No emulator or authenticated physical-device test was run, as requested. Device behavior requires the user's test logs.
+
+## SDK32 handled download errors
+
+Apply `patch_download_errors.py SMALI_DIRECTORY` after the existing patch or to classes5.dex from the exact SDK32 release. Recompile helpers as classes9.dex. Assemble classes5.dex with `--api 32` and compile helpers with `d8 --min-api 32`. Retain the existing manifest and signing key.
+
+The hook enters go6.b before exception translation. It records document ID, exception type, HTTP status, failure category, parsed server code and available message getters. Messages are bounded and redacted. Diagnostic failures are caught before continuing the original handler.
+
+This fixes missing handled-error diagnostics. The SDK32 document-opening failure still requires an observed server error code to establish its cause. The workflow checks APK identity, hook insertion, DEX reassembly, helper compilation, API-compatible DEX versions and message redaction. Authenticated document opening remains unverified.
