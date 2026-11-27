@@ -5,7 +5,7 @@ on:
     paths: ['.github/workflows/scribd-original-sdk32-emulator.yml']
   workflow_dispatch:
 permissions:
-  contents: read
+  contents: write
 jobs:
   install:
     runs-on: ubuntu-24.04
@@ -67,19 +67,40 @@ jobs:
           elif [[ -n "$TEST_APK_URL" ]]; then
             curl -fsSL --max-time 180 "$TEST_APK_URL" -o source/test.apk
           else
-            # Exact library file supplied by the user. No session cookies or credentials.
-            # This private workflow never publishes the link or response body outside this repository.
-            provided_file='libfile_d5e48698a0c481919ab3c7604e0cc358'
-            if ! http_code=$(curl -L -sS --fail --connect-timeout 15 --max-time 120 -o source/test.apk -w '%{http_code}' "https://chatgpt.com/api/library/files/$provided_file/download" 2>/dev/null); then
-              printf 'BLOCKED_SDK32_LIBRARY_DOWNLOAD_HTTP=%s\n' "${http_code:-000}" | tee evidence/status.txt
-              rm -f source/test.apk
-              exit 1
-            fi
-            printf 'SDK32_LIBRARY_DOWNLOAD_HTTP=%s\n' "$http_code" | tee evidence/source.txt
+            python3 - <<'PY'
+          import base64, concurrent.futures, hashlib, json, os, pathlib, subprocess, time
+          shas = ["92a592b131f491f8c4870ee4e7f19af4db34ab78","5b076fb76123b56061351b98cdfa6b4ed557c374","98ed9b51c702bfdb08a068e0c091cb39b812b289","90a4dc487bc94fcab36914204b9ab4fe3baf4e90","401e74e9d0602cb3b526ab3daeea973f3fcd4603","26d15590891aa3f38883b41c0f596a923d6a5dda","7b7c3dcbfc7158d349d909fd914d20c840dbb2c9","d832011394e047eb1fc79de2b96034517484b03e","443b355af8010b235655bf30c917dd01252d27e0","b41fe648f644aac55cb92de0837b385e816f6855","56309c3d24b26e71d930cd02c04cc1ca043bfa17","9e0c1fafd7bad08a471735af11b2c9d3b6595509","d171e9f353e1bce5c371434004cdba25fb980350","0e940bfc1b9736eb638006737d671692fd8c2433","6bc84ff511259320b9f14e6d4b3812c842e52efd","46da048c66434b2e790a9cf486bf715a5f60a5df","3788192325a4f5d5985cc8e40f8e04531960fcd8","e72f177437f1f93082454d05d3647b79395b8183","b32bc73e322f6f8f5d8c0f285a3a4551f1bc7a54","00082dc4a7b59e0731b6f7226519ade031d4b747","cbee196542229724b6637e41b2dcefcbcc798644","bf966468004380a9200c42c8e86d7253c571b7ba","2b8296d1819ce0780e5ec4f1b5adc20bfa195bb7","27ad04e679225b4d3feccf591992cac978406bc5","811e0bdc5a5ec40ab74b4de56c73790465c1de30","f48b6e5630d5615d5125d062a6b6e8f327f10c47","7f19f964d7231c4c75dffb8e48579614d2b38783","4a85800cddf4b043da5b869ddbebb8a42eccd103","a6fbd6956592c7e9dff61b658f137583ae672204","548f88b431dec9ae9408fa0ed4a187d453fb7f5f","48e089717cb0a08da9c2c03208eb2b5a77c7b855","eb69e5100aa46a9a093450e34d9375d6815e1da4","4ead6b37a9fb7f5513f80f2677b2cb483cc8e425","78562b9f153f033bcbfadcd891c52b55d8ff1daa"]
+          repo = os.environ["GITHUB_REPOSITORY"]
+          def fetch_part(item):
+              i, sha = item
+              expected = 1048576 if i == 0 else (220735 if i == 33 else 2097152)
+              for attempt in range(3):
+                  try:
+                      raw = subprocess.check_output(["gh","api",f"repos/{repo}/git/blobs/{sha}"],timeout=60)
+                      obj=json.loads(raw)
+                      data=base64.b64decode("".join(obj["content"].split()),validate=True)
+                      got=hashlib.sha1(f"blob {len(data)}\0".encode()+data).hexdigest()
+                      if len(data)!=expected or got!=sha: raise ValueError("part integrity mismatch")
+                      print(f"SDK32_PART_VERIFIED {i+1}/{len(shas)} bytes={len(data)}",flush=True)
+                      return data
+                  except Exception:
+                      if attempt==2: raise
+                      time.sleep(2**attempt)
+          with pathlib.Path("source/test.apk").open("wb") as out:
+              with concurrent.futures.ThreadPoolExecutor(max_workers=4) as pool:
+                  for part in pool.map(fetch_part, enumerate(shas)): out.write(part)
+          p=pathlib.Path("source/test.apk")
+          assert p.stat().st_size==68378175
+          with p.open("rb") as fh:
+              assert hashlib.file_digest(fh,"sha256").hexdigest()==os.environ["EXPECTED_SHA"]
+          print("SDK32_APK_REASSEMBLED_AND_VERIFIED bytes=68378175",flush=True)
+          PY
+            echo SDK32_PRIVATE_GIT_BLOBS_VERIFIED | tee evidence/source.txt
           fi
           echo "$EXPECTED_SHA  source/test.apk" | sha256sum -c | tee evidence/hash.txt
           python3 -m zipfile -t source/test.apk
-          sdk_build="$(find "$ANDROID_HOME/build-tools" -mindepth 1 -maxdepth 1 -type d | sort -V | tail -1)"
+          sdk_root="${ANDROID_HOME:-/usr/local/lib/android/sdk}"
+          sdk_build="$(find "$sdk_root/build-tools" -mindepth 1 -maxdepth 1 -type d | sort -V | tail -1)"
           "$sdk_build/apksigner" verify --print-certs source/test.apk > evidence/signature.txt
           "$sdk_build/aapt" dump badging source/test.apk > evidence/badging.txt
           grep -F "package: name='com.scribd.app.reader0.docs' versionCode='6351801' versionName='16.24'" evidence/badging.txt
@@ -94,6 +115,24 @@ jobs:
           if [[ -x "$RUNNER_TEMP/scribd-milestone" ]]; then
             "$RUNNER_TEMP/scribd-milestone" SOURCE_VALIDATION "$INPUT_RESULT"
           fi
+      - name: Preserve verified input in private release
+        continue-on-error: true
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(gh repo view "$GITHUB_REPOSITORY" --json visibility --jq .visibility)" = PRIVATE
+          tag="scribd-sdk32-user-test-input-20261127"
+          if ! gh release view "$tag" -R "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            gh release create "$tag" -R "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --latest=false --title "SDK32 private test input" --notes "User-provided diagnostic input for normal login and PDF viewer verification."
+          fi
+          if ! gh release view "$tag" -R "$GITHUB_REPOSITORY" --json assets --jq '.assets[].name' | grep -Fx 'Scribd_16.24_Local_PDF_Test.apk'; then
+            cp source/test.apk source/Scribd_16.24_Local_PDF_Test.apk
+            gh release upload "$tag" source/Scribd_16.24_Local_PDF_Test.apk -R "$GITHUB_REPOSITORY"
+          fi
+          mkdir -p source/release-check
+          gh release download "$tag" -R "$GITHUB_REPOSITORY" -p 'Scribd_16.24_Local_PDF_Test.apk' -D source/release-check
+          echo "$EXPECTED_SHA  source/release-check/Scribd_16.24_Local_PDF_Test.apk" | sha256sum -c
+          echo SDK32_PRIVATE_RELEASE_SHA256_VERIFIED | tee evidence/release.txt
       - name: Prepare verified SDK32 installation script
         shell: bash
         run: |
@@ -150,7 +189,7 @@ jobs:
         if: always()
         shell: bash
         run: |
-          for f in evidence/status.txt evidence/source.txt evidence/hash.txt evidence/signature.txt evidence/badging.txt evidence/api.txt evidence/abi.txt evidence/native-bridge.txt evidence/install.txt evidence/package.txt evidence/pid.txt evidence/activity.txt evidence/milestones.jsonl; do
+          for f in evidence/status.txt evidence/source.txt evidence/release.txt evidence/hash.txt evidence/signature.txt evidence/badging.txt evidence/api.txt evidence/abi.txt evidence/native-bridge.txt evidence/install.txt evidence/package.txt evidence/pid.txt evidence/activity.txt evidence/milestones.jsonl; do
             if [[ -f "$f" ]]; then
               printf '\n### %s\n\n' "$f" >> "$GITHUB_STEP_SUMMARY"
               sed 's/^/    /' "$f" >> "$GITHUB_STEP_SUMMARY"
