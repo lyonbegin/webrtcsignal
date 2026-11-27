@@ -32,7 +32,7 @@ public final class LocalPdfs {
   public static synchronized void init(Application application) {
     if(app!=null)return;
     app=application.getApplicationContext();
-    log("INIT Scribd 16.24 local PDF build 2 sdk="+Build.VERSION.SDK_INT);
+    log("INIT Scribd 16.24 local PDF diagnostic 4 sdk="+Build.VERSION.SDK_INT);
     application.registerActivityLifecycleCallbacks(new Application.ActivityLifecycleCallbacks(){
       public void onActivityCreated(Activity a,Bundle b){}
       public void onActivityStarted(Activity a){}
@@ -152,6 +152,51 @@ public final class LocalPdfs {
       if(isolated!=null)try{isolated.getClass().getMethod("release").invoke(isolated);}catch(Throwable ignored){}
       synchronized(ACTIVE){ACTIVE.remove(source.id);}error("SAVE_SETUP",t);
     }
+  }
+  /** Observe only failed document-download responses, without consuming the original body. */
+  public static void downloadResponse(Object response){
+    try{
+      Class<?> type=response.getClass();
+      Object request=type.getMethod("request").invoke(response);
+      Object url=request.getClass().getMethod("url").invoke(request);
+      String host=(String)url.getClass().getMethod("host").invoke(url);
+      String path=(String)url.getClass().getMethod("encodedPath").invoke(url);
+      if(!"api.scribd.com".equals(host)||!"/api/v2/documents/download".equals(path))return;
+      int status=((Number)type.getMethod("code").invoke(response)).intValue();
+      log("PDF_HTTP status="+status);
+      if(status<400)return;
+      Object peek=type.getMethod("peekBody",long.class).invoke(response,8192L);
+      String body=(String)Class.forName("okhttp3.ResponseBody").getMethod("string").invoke(peek);
+      try{
+        org.json.JSONObject json=new org.json.JSONObject(body);
+        logErrorFields(json,"",0);
+      }catch(org.json.JSONException badJson){log("PDF_HTTP_ERROR non_json_body bytes="+body.length());}
+      toast("PDF 요청 실패 ("+status+") · 로그를 확인해 주세요.");
+    }catch(Throwable t){log("PDF_HTTP_DIAGNOSTIC "+t.getClass().getSimpleName());}
+  }
+  private static void logErrorFields(org.json.JSONObject obj,String prefix,int depth){
+    if(depth>2)return;
+    String[] fields={"response","data","error","errors","code","error_code","message","error_message","description","detail","reason","status"};
+    for(String field:fields){
+      Object value=obj.opt(field);if(value==null||value==org.json.JSONObject.NULL)continue;
+      if(value instanceof org.json.JSONObject){logErrorFields((org.json.JSONObject)value,prefix+field+".",depth+1);continue;}
+      if(value instanceof org.json.JSONArray){
+        org.json.JSONArray list=(org.json.JSONArray)value;
+        for(int i=0;i<Math.min(list.length(),4);i++){
+          Object entry=list.opt(i);
+          if(entry instanceof org.json.JSONObject)logErrorFields((org.json.JSONObject)entry,prefix+field+"["+i+"].",depth+1);
+          else if(entry instanceof String)log("PDF_HTTP_ERROR "+prefix+field+"="+safeServerMessage((String)entry));
+        }
+      }else if(value instanceof String||value instanceof Number||value instanceof Boolean)
+        log("PDF_HTTP_ERROR "+prefix+field+"="+safeServerMessage(String.valueOf(value)));
+    }
+  }
+  private static String safeServerMessage(String text){
+    text=text.replaceAll("https?://[^\\s]+","[URL]")
+      .replaceAll("(?i)(bearer|token|password|cookie|authorization|uahk|secret|api_key)[\\s:=]+[^\\s,;]+","$1=[REDACTED]")
+      .replaceAll("[A-Za-z0-9_+/=-]{24,}","[REDACTED]")
+      .replaceAll("[\\r\\n]"," ");
+    return text.substring(0,Math.min(text.length(),600));
   }
   private static Uri publish(Source source,File file)throws Exception{
     SharedPreferences prefs=app.getSharedPreferences(PREFS,0);

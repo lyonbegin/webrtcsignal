@@ -37,3 +37,9 @@ java -jar smali.jar assemble --api 29 --jobs 4 -o WORK/classes5.dex PATCHED_SMAL
 ```
 
 Reuse the API29 variant's manifest and helper DEX. Repackage, align and sign with the same test key. package.py now rejects any DEX version outside 035/037/038/039 so this packaging failure cannot silently recur. This change does not modify original login/viewer behavior. No physical-device execution was performed. The older vxb RecyclerView exception at 23:29 is a separate earlier log entry and is not the current startup failure.
+
+## Diagnostic 4: PDF HTTP 400
+
+Device log confirms documents/access_token returned 200, then documents/download returned 400 three times (06:31:04.398, 06:31:06.005, 06:31:54.990), followed by PdfDownloadWorker FAILURE. The response body is missing from that log; the cause of rejection remains unconfirmed.
+
+After patch.py, apply patch_diagnostics.py to the patched smali. The added RealCall response hook observes only api.scribd.com/api/v2/documents/download. It records status and selected JSON error fields from peekBody(8192), leaving the original response readable. Headers, request bodies, successful response bodies and authentication tokens are not logged. Message text is bounded and redacted. A short failure toast directs the user to the existing copy-log button. This is a diagnostic build, not a claimed HTTP 400 fix. Assemble API29, compile helpers with d8 min-api29 and sign with the persistent key.
