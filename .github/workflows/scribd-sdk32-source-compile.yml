@@ -137,6 +137,29 @@ jobs:
               await_render("LOCAL_RENDER_OK page=2 total=2")
           PY
           python3 work/test_local_pdf.py prepare
+          cat > work/emulator_test.sh <<'BASH'
+          set -eo pipefail
+          adb shell getprop ro.build.version.sdk | tee evidence/api.txt
+          adb shell getprop ro.dalvik.vm.native.bridge | tee evidence/native-bridge.txt
+          grep -Fx 35 evidence/api.txt
+          adb install work/diagnostic.apk | tee evidence/install.txt
+          grep -Fx Success evidence/install.txt
+          adb shell mkdir -p /sdcard/Download/Scribd-Local
+          adb push work/SDK32-fixture.pdf /sdcard/Download/Scribd-Local/SDK32-fixture.pdf
+          adb logcat -c
+          adb shell am start -W -n com.hitel.scribdlocal.diagnostic/com.hitel.scribdlocal.LocalPdfActivity | tee evidence/activity.txt
+          sleep 8
+          adb logcat -d -s LocalPdfDiagnostic:I '*:S' | tee evidence/viewer.txt
+          grep -F PICKER_OPEN evidence/viewer.txt
+          adb shell dumpsys activity activities | grep -E 'mResumedActivity|topResumedActivity' | tee evidence/resumed.txt
+          grep -i documentsui evidence/resumed.txt
+          adb exec-out screencap -p > evidence/picker.png
+          echo COMPONENT_INSTALL_AND_PICKER_SUCCESS | tee -a evidence/status.txt
+          python3 work/test_local_pdf.py verify
+          adb exec-out screencap -p > evidence/pdf-render.png
+          echo COMPONENT_TWO_PAGE_RENDER_SUCCESS | tee -a evidence/status.txt
+          BASH
+          bash -n work/emulator_test.sh
           echo COMPONENT_COMPILE_SUCCESS | tee -a evidence/status.txt
       - name: Enable KVM
         run: sudo chmod a+rw /dev/kvm
@@ -147,27 +170,7 @@ jobs:
           target: google_apis
           arch: x86_64
           profile: pixel_6
-          script: |
-            set -eo pipefail
-            adb shell getprop ro.build.version.sdk | tee evidence/api.txt
-            adb shell getprop ro.dalvik.vm.native.bridge | tee evidence/native-bridge.txt
-            grep -Fx 35 evidence/api.txt
-            adb install work/diagnostic.apk | tee evidence/install.txt
-            grep -Fx Success evidence/install.txt
-            adb shell mkdir -p /sdcard/Download/Scribd-Local
-            adb push work/SDK32-fixture.pdf /sdcard/Download/Scribd-Local/SDK32-fixture.pdf
-            adb logcat -c
-            adb shell am start -W -n com.hitel.scribdlocal.diagnostic/com.hitel.scribdlocal.LocalPdfActivity | tee evidence/activity.txt
-            sleep 8
-            adb logcat -d -s LocalPdfDiagnostic:I '*:S' | tee evidence/viewer.txt
-            grep -F PICKER_OPEN evidence/viewer.txt
-            adb shell dumpsys activity activities | grep -E 'mResumedActivity|topResumedActivity' | tee evidence/resumed.txt
-            grep -i documentsui evidence/resumed.txt
-            adb exec-out screencap -p > evidence/picker.png
-            echo COMPONENT_INSTALL_AND_PICKER_SUCCESS | tee -a evidence/status.txt
-            python3 work/test_local_pdf.py verify
-            adb exec-out screencap -p > evidence/pdf-render.png
-            echo COMPONENT_TWO_PAGE_RENDER_SUCCESS | tee -a evidence/status.txt
+          script: bash work/emulator_test.sh
       - name: Report component results (not full Scribd)
         if: always()
         shell: bash
