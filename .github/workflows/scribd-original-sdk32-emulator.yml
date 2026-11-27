@@ -62,7 +62,10 @@ jobs:
           mkdir -p source evidence
           test "$(gh repo view "$GITHUB_REPOSITORY" --json visibility --jq .visibility)" = PRIVATE
           asset=$(gh api --paginate "repos/$GITHUB_REPOSITORY/releases?per_page=100" --jq '.[] | .assets[] | select(.name=="Scribd_16.24_Local_PDF_Test.apk") | .id' | head -n1 || true)
-          if [[ -n "$asset" ]]; then
+          if gh release view scribd-sdk32-user-test-input-20261127 -R "$GITHUB_REPOSITORY" --json assets --jq '.assets[].name' 2>/dev/null | grep -Fx 'Scribd_16.24_Local_PDF_Test.apk'; then
+            gh release download scribd-sdk32-user-test-input-20261127 -R "$GITHUB_REPOSITORY" -p 'Scribd_16.24_Local_PDF_Test.apk' -D source
+            mv source/Scribd_16.24_Local_PDF_Test.apk source/test.apk
+          elif [[ -n "$asset" ]]; then
             gh api -H 'Accept: application/octet-stream' "repos/$GITHUB_REPOSITORY/releases/assets/$asset" > source/test.apk
           elif [[ -n "$TEST_APK_URL" ]]; then
             curl -fsSL --max-time 180 "$TEST_APK_URL" -o source/test.apk
@@ -136,8 +139,67 @@ jobs:
       - name: Prepare verified SDK32 installation script
         shell: bash
         run: |
+          cat > "$RUNNER_TEMP/scribd-prelogin.py" <<'PY'
+          import pathlib, re, subprocess, time, xml.etree.ElementTree as ET
+          def adb(*args):
+              return subprocess.check_output(["adb",*args],timeout=30)
+          def snap(name):
+              adb("shell","uiautomator","dump","/sdcard/scribd-prelogin.xml")
+              raw=adb("shell","cat","/sdcard/scribd-prelogin.xml")
+              nodes=list(ET.fromstring(raw).iter("node"))
+              with pathlib.Path("evidence/"+name+".png").open("wb") as out:
+                  out.write(adb("exec-out","screencap","-p"))
+              return nodes
+          def public_labels(nodes):
+              labels=[]
+              for n in nodes:
+                  if n.get("password")=="true" or n.get("class","").endswith("EditText"): continue
+                  for k in ("text","content-desc"):
+                      s=n.get(k,"").strip()
+                      if s and s not in labels: labels.append(s[:160])
+              return labels
+          def login_form(nodes):
+              editable=[n for n in nodes if n.get("class","").endswith("EditText")]
+              return any(n.get("password")=="true" for n in editable) or (len(editable)>0 and any(re.search(r"email|e-mail|이메일|password|비밀번호",x,re.I) for x in public_labels(nodes)))
+          def find_login(nodes):
+              allowed={"log in","login","sign in","로그인","로그 인","continue with email","sign in with email","log in with email","이메일로 로그인"}
+              for n in nodes:
+                  labels=[n.get(k,"").strip().casefold() for k in ("text","content-desc")]
+                  if not any(x in allowed or re.fullmatch(r"already have an account\??\s*(log in|sign in)",x) for x in labels): continue
+                  bounds=list(map(int,re.findall(r"\d+",n.get("bounds",""))))
+                  if len(bounds)==4 and bounds[2]>bounds[0] and bounds[3]>bounds[1]:
+                      return ((bounds[0]+bounds[2])//2,(bounds[1]+bounds[3])//2)
+          for i in range(3):
+              try:
+                  nodes=snap("prelogin-ui")
+              except Exception:
+                  if i==2: raise
+                  time.sleep(3)
+                  continue
+              labels=public_labels(nodes)
+              pathlib.Path("evidence/login-ui.txt").write_text("\n".join(labels)+"\n",encoding="utf-8")
+              if login_form(nodes):
+                  print("LOGIN_FORM_CONFIRMED",flush=True)
+                  pathlib.Path("evidence/login-status.txt").write_text("LOGIN_FORM_CONFIRMED\n")
+                  break
+              coord=find_login(nodes)
+              if coord and i<2:
+                  adb("shell","input","tap",str(coord[0]),str(coord[1]))
+                  time.sleep(4)
+                  continue
+              if any(re.search(r"^(log ?in|sign in|로그인)$",x,re.I) for x in labels):
+                  print("LOGIN_ENTRY_VISIBLE_FORM_NOT_VERIFIED",flush=True)
+                  pathlib.Path("evidence/login-status.txt").write_text("LOGIN_ENTRY_VISIBLE_FORM_NOT_VERIFIED\n")
+              else:
+                  print("LOGIN_UI_NOT_CONFIRMED",flush=True)
+                  pathlib.Path("evidence/login-status.txt").write_text("LOGIN_UI_NOT_CONFIRMED\n")
+              break
+          print("PRELOGIN_VISIBLE_LABELS",flush=True)
+          print(pathlib.Path("evidence/login-ui.txt").read_text(encoding="utf-8"),flush=True)
+          PY
           cat > "$RUNNER_TEMP/scribd-install-sdk32.sh" <<'BASH'
           set -eo pipefail
+          trap 'adb logcat -d -s AndroidRuntime:E "*:S" > evidence/runtime-errors.txt || true' EXIT
           adb shell getprop ro.build.version.sdk | tee evidence/api.txt
           adb shell getprop ro.product.cpu.abilist | tee evidence/abi.txt
           adb shell getprop ro.dalvik.vm.native.bridge | tee evidence/native-bridge.txt
@@ -159,6 +221,12 @@ jobs:
           adb exec-out screencap -p > evidence/prelogin.png
           echo SDK32_TEST_INSTALL_AND_LAUNCH_CHECKED | tee evidence/status.txt
           "$RUNNER_TEMP/scribd-milestone" APP_LAUNCH_CHECKED success
+          python3 "$RUNNER_TEMP/scribd-prelogin.py"
+          if grep -Fx LOGIN_FORM_CONFIRMED evidence/login-status.txt; then
+            "$RUNNER_TEMP/scribd-milestone" LOGIN_FORM_CONFIRMED success
+          else
+            "$RUNNER_TEMP/scribd-milestone" LOGIN_FORM_CONFIRMED unverified
+          fi
           BASH
           bash -n "$RUNNER_TEMP/scribd-install-sdk32.sh"
       - name: Enable KVM
@@ -185,11 +253,26 @@ jobs:
           if [[ -x "$RUNNER_TEMP/scribd-milestone" ]]; then
             "$RUNNER_TEMP/scribd-milestone" EMULATOR_RESULT "$EMULATOR_RESULT"
           fi
+      - name: Save prelogin screen evidence privately even when artifacts are full
+        if: always()
+        continue-on-error: true
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(gh repo view "$GITHUB_REPOSITORY" --json visibility --jq .visibility)" = PRIVATE
+          tag="scribd-sdk32-user-test-input-20261127"
+          if [[ -f evidence/prelogin-ui.png ]]; then
+            cp evidence/prelogin-ui.png "evidence/prelogin-ui-${GITHUB_RUN_ID}.png"
+            gh release upload "$tag" "evidence/prelogin-ui-${GITHUB_RUN_ID}.png" -R "$GITHUB_REPOSITORY"
+          elif [[ -f evidence/prelogin.png ]]; then
+            cp evidence/prelogin.png "evidence/prelogin-${GITHUB_RUN_ID}.png"
+            gh release upload "$tag" "evidence/prelogin-${GITHUB_RUN_ID}.png" -R "$GITHUB_REPOSITORY"
+          fi
       - name: Publish text evidence to job summary even when artifact quota is full
         if: always()
         shell: bash
         run: |
-          for f in evidence/status.txt evidence/source.txt evidence/release.txt evidence/hash.txt evidence/signature.txt evidence/badging.txt evidence/api.txt evidence/abi.txt evidence/native-bridge.txt evidence/install.txt evidence/package.txt evidence/pid.txt evidence/activity.txt evidence/milestones.jsonl; do
+          for f in evidence/status.txt evidence/source.txt evidence/release.txt evidence/hash.txt evidence/signature.txt evidence/badging.txt evidence/api.txt evidence/abi.txt evidence/native-bridge.txt evidence/install.txt evidence/package.txt evidence/pid.txt evidence/activity.txt evidence/login-status.txt evidence/login-ui.txt evidence/runtime-errors.txt evidence/milestones.jsonl; do
             if [[ -f "$f" ]]; then
               printf '\n### %s\n\n' "$f" >> "$GITHUB_STEP_SUMMARY"
               sed 's/^/    /' "$f" >> "$GITHUB_STEP_SUMMARY"
