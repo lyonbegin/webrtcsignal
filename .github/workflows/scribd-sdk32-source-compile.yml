@@ -1,0 +1,108 @@
+name: Scribd SDK32 source component compile and emulator smoke test
+on:
+  push:
+    branches: [test/scribd-original-sdk32-emulator-20261127]
+    paths: ['.github/workflows/scribd-sdk32-source-compile.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  component:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: 81d6a17599ddfad2629f4f7eddc294e7552586be
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Compile original local viewer source as isolated SDK32 diagnostic
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p work/src/com/hitel/scribdlocal work/classes work/dex evidence
+          cp android/scribdlocal/src/com/hitel/scribdlocal/LocalPdfActivity.java work/src/com/hitel/scribdlocal/
+          cat > work/src/com/hitel/scribdlocal/LocalPdfs.java <<'JAVA'
+          package com.hitel.scribdlocal;
+          import android.app.Activity;
+          import android.app.AlertDialog;
+          import android.util.Log;
+          final class LocalPdfs {
+            static void log(String s) { Log.i("LocalPdfDiagnostic", s.startsWith("LOCAL_SELECTED") ? "LOCAL_SELECTED" : s); }
+            static void error(String s, Throwable t) { Log.e("LocalPdfDiagnostic", s + ": " + t.getClass().getSimpleName()); }
+            static void showLogs(Activity a) { if (!a.isFinishing() && !a.isDestroyed()) new AlertDialog.Builder(a).setMessage("Diagnostic logs are available in logcat.").setPositiveButton("OK", null).show(); }
+          }
+          JAVA
+          cat > work/AndroidManifest.xml <<'XML'
+          <manifest xmlns:android="http://schemas.android.com/apk/res/android" package="com.hitel.scribdlocal.diagnostic" android:versionCode="1" android:versionName="1.0">
+            <uses-sdk android:minSdkVersion="32" android:targetSdkVersion="35"/>
+            <application android:label="SDK32 local viewer diagnostic" android:theme="@android:style/Theme.Material.Light.NoActionBar">
+              <activity android:name="com.hitel.scribdlocal.LocalPdfActivity" android:exported="true">
+                <intent-filter><action android:name="android.intent.action.MAIN"/><category android:name="android.intent.category.LAUNCHER"/></intent-filter>
+              </activity>
+            </application>
+          </manifest>
+          XML
+          sdkmanager 'platforms;android-35' 'build-tools;35.0.0' >/dev/null
+          BT="$ANDROID_HOME/build-tools/35.0.0"
+          ANDROID_JAR="$ANDROID_HOME/platforms/android-35/android.jar"
+          javac -encoding UTF-8 -source 8 -target 8 -classpath "$ANDROID_JAR" -d work/classes work/src/com/hitel/scribdlocal/*.java
+          find work/classes -name '*.class' -print0 | xargs -0 "$BT/d8" --lib "$ANDROID_JAR" --min-api 32 --output work/dex
+          "$BT/aapt" package -f -M work/AndroidManifest.xml -I "$ANDROID_JAR" -F work/unsigned.apk
+          (cd work/dex && zip -q -j ../unsigned.apk classes.dex)
+          "$BT/zipalign" -f 4 work/unsigned.apk work/aligned.apk
+          keytool -genkeypair -keystore work/test.jks -storepass android -keypass android -alias diagnostic -keyalg RSA -keysize 2048 -validity 30 -dname 'CN=Local Viewer Diagnostic' >/dev/null 2>&1
+          "$BT/apksigner" sign --ks work/test.jks --ks-pass pass:android --key-pass pass:android --out work/diagnostic.apk work/aligned.apk
+          "$BT/apksigner" verify work/diagnostic.apk
+          "$BT/aapt" dump badging work/diagnostic.apk | tee evidence/badging.txt
+          grep -Fx "sdkVersion:'32'" evidence/badging.txt
+          sha256sum work/diagnostic.apk | tee evidence/sha256.txt
+          echo COMPONENT_COMPILE_SUCCESS | tee -a evidence/status.txt
+      - name: Enable KVM
+        run: sudo chmod a+rw /dev/kvm
+      - name: Install compiled diagnostic and verify system PDF picker
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 35
+          target: google_apis
+          arch: x86_64
+          profile: pixel_6
+          script: |
+            set -e
+            adb shell getprop ro.build.version.sdk | tee evidence/api.txt
+            adb shell getprop ro.dalvik.vm.native.bridge | tee evidence/native-bridge.txt
+            grep -Fx 35 evidence/api.txt
+            adb install work/diagnostic.apk | tee evidence/install.txt
+            grep -Fx Success evidence/install.txt
+            adb logcat -c
+            adb shell am start -W -n com.hitel.scribdlocal.diagnostic/com.hitel.scribdlocal.LocalPdfActivity | tee evidence/activity.txt
+            sleep 8
+            adb logcat -d -s LocalPdfDiagnostic:I '*:S' | tee evidence/viewer.txt
+            grep -F PICKER_OPEN evidence/viewer.txt
+            adb shell dumpsys activity activities | grep -E 'mResumedActivity|topResumedActivity' | tee evidence/resumed.txt
+            grep -i documentsui evidence/resumed.txt
+            adb exec-out screencap -p > evidence/picker.png
+            echo COMPONENT_INSTALL_AND_PICKER_SUCCESS | tee -a evidence/status.txt
+      - name: Report component results (not full Scribd)
+        if: always()
+        shell: bash
+        run: |
+          echo 'This isolated diagnostic does not contain Scribd online login or online viewer.' >> "$GITHUB_STEP_SUMMARY"
+          for f in evidence/*.txt; do
+            if [[ -f "$f" ]]; then
+              echo "### $f" >> "$GITHUB_STEP_SUMMARY"
+              sed 's/^/    /' "$f" >> "$GITHUB_STEP_SUMMARY"
+            fi
+          done
+      - uses: actions/upload-artifact@v4
+        if: always()
+        continue-on-error: true
+        with:
+          name: sdk32-local-viewer-diagnostic
+          path: |
+            evidence/
+            work/diagnostic.apk
+          retention-days: 3
