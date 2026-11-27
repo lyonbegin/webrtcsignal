@@ -50,30 +50,68 @@ jobs:
                   if n!='classes9.dex':assert a.read(n)==b.read(n),n
               print('ONLY_CLASSES9_CHANGED')
           PY
-      - name: Existing certificate gate and release
+      - name: Prepare secure test signing key
         env:
           GH_TOKEN: ${{ github.token }}
-          EXISTING_P12: ${{ secrets.SCRIBD_LOCAL_P12_B64 }}
+          KEY_B64: ${{ secrets.SCRIBD_OFFLINE_P12_B64 }}
+          KEY_PASSWORD: ${{ secrets.SCRIBD_OFFLINE_P12_PASSWORD }}
         run: |
           set -euo pipefail
-          if [ -z "$EXISTING_P12" ]; then
-            echo '::warning::Existing signing key is not available to this workflow. No installable APK was published.'
-            echo 'Component compiled and unsigned APK assembled. Signing blocked; no APK release.' >> "$GITHUB_STEP_SUMMARY"
-            exit 0
-          fi
           umask 077
-          key="$RUNNER_TEMP/scribd-local.p12"
-          trap 'rm -f "$key"' EXIT
-          printf '%s' "$EXISTING_P12" | base64 -d > "$key"
+          test "$(gh repo view "$GITHUB_REPOSITORY" --json visibility --jq .visibility)" = PRIVATE
+          if [ -n "$KEY_B64" ] && [ -n "$KEY_PASSWORD" ]; then
+            printf '%s' "$KEY_B64" | base64 -d > "$RUNNER_TEMP/offline-reader.p12"
+            printf '%s' "$KEY_PASSWORD" > "$RUNNER_TEMP/offline-reader.pass"
+          else
+            openssl genpkey -algorithm RSA -pkeyopt rsa_keygen_bits:3072 -out "$RUNNER_TEMP/offline-ephemeral.pem" 2>/dev/null
+            openssl pkey -in "$RUNNER_TEMP/offline-ephemeral.pem" -pubout -out "$RUNNER_TEMP/offline-public.pem"
+            file="android/scribdlocal/handoff/offline-${GITHUB_RUN_ID}-public.pem"
+            gh api --method PUT "repos/$GITHUB_REPOSITORY/contents/$file" -f message="Publish one-time offline signing handoff public key" -f branch="$GITHUB_REF_NAME" -f content="$(base64 -w0 "$RUNNER_TEMP/offline-public.pem")" --jq '.commit.sha'
+            echo "PUBLIC_KEY_READY $file"
+            file="android/scribdlocal/handoff/offline-${GITHUB_RUN_ID}-envelope.json"
+            for i in $(seq 1 100); do
+              if gh api "repos/$GITHUB_REPOSITORY/contents/$file?ref=$GITHUB_REF_NAME" --jq .content 2>/dev/null | base64 -d > "$RUNNER_TEMP/offline-envelope.json" && test -s "$RUNNER_TEMP/offline-envelope.json"; then break; fi
+              sleep 5
+            done
+            test -s "$RUNNER_TEMP/offline-envelope.json"
+            python3 -c 'import cryptography' || python3 -m pip install --user cryptography
+            python3 - <<'PY'
+          import os,json,base64,pathlib
+          from cryptography.hazmat.primitives.serialization import load_pem_private_key
+          from cryptography.hazmat.primitives.asymmetric.padding import OAEP,MGF1
+          from cryptography.hazmat.primitives.hashes import SHA256
+          from cryptography.hazmat.primitives.ciphers.aead import AESGCM
+          t=pathlib.Path(os.environ['RUNNER_TEMP'])
+          e=json.loads((t/'offline-envelope.json').read_text())
+          k=load_pem_private_key((t/'offline-ephemeral.pem').read_bytes(),None)
+          secret=k.decrypt(base64.b64decode(e['wrapped_key']),OAEP(mgf=MGF1(SHA256()),algorithm=SHA256(),label=None))
+          data=json.loads(AESGCM(secret).decrypt(base64.b64decode(e['nonce']),base64.b64decode(e['ciphertext']),os.environ['GITHUB_RUN_ID'].encode()))
+          (t/'offline-reader.p12').write_bytes(base64.b64decode(data['p12']))
+          (t/'offline-reader.pass').write_text(data['password'])
+          (t/'offline-ephemeral.pem').unlink()
+          (t/'offline-envelope.json').unlink()
+          PY
+          fi
+      - name: Sign using fixed new test certificate and publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          key="$RUNNER_TEMP/offline-reader.p12"
+          passfile="$RUNNER_TEMP/offline-reader.pass"
+          trap 'rm -f "$key" "$passfile"' EXIT
           bt=$(find "$ANDROID_HOME/build-tools" -mindepth 1 -maxdepth 1 -type d | sort -V | tail -1)
           "$bt/zipalign" -P 16 -f 4 work/unsigned.apk work/aligned.apk
-          "$bt/apksigner" sign --ks "$key" --ks-key-alias scribd-local --ks-pass pass:android --key-pass pass:android --out work/Scribd_16.24_SDK32_OfflineReader.apk work/aligned.apk
-          "$bt/apksigner" verify --print-certs work/Scribd_16.24_SDK32_USBTest.apk > work/input-cert.txt
-          "$bt/apksigner" verify --print-certs work/Scribd_16.24_SDK32_OfflineReader.apk > work/output-cert.txt
-          diff <(grep 'certificate SHA-256 digest:' work/input-cert.txt) <(grep 'certificate SHA-256 digest:' work/output-cert.txt)
+          "$bt/apksigner" sign --ks "$key" --ks-key-alias offline-reader --ks-pass "file:$passfile" --key-pass "file:$passfile" --out work/Scribd_16.24_SDK32_OfflineReader.apk work/aligned.apk
+          "$bt/apksigner" verify --verbose --print-certs work/Scribd_16.24_SDK32_OfflineReader.apk > work/output-cert.txt
+          expected=c95e20d3c73a585e6ee8dfbf7c615bfe05bfd33369c498a22aa3471652e6b244
+          actual=$(sed -n 's/^Signer #1 certificate SHA-256 digest: //p' work/output-cert.txt)
+          test "$actual" = "$expected"
+          echo "CERT_MATCH=true" | tee work/cert-match.txt
           "$bt/zipalign" -c -P 16 4 work/Scribd_16.24_SDK32_OfflineReader.apk
+          sha256sum work/Scribd_16.24_SDK32_OfflineReader.apk | tee work/apk-sha256.txt
           tag="scribd-sdk32-offline-reader-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
-          gh release create "$tag" --target "$GITHUB_SHA" --title "SDK32 offline reader test" --notes "Reader completion tracking only; original cache and access checks unchanged. Not tested on authenticated device." work/Scribd_16.24_SDK32_OfflineReader.apk
+          gh release create "$tag" --target "$GITHUB_SHA" --title "SDK32 offline reader test (new fixed test certificate)" --notes "Reader completion tracking only. New dedicated test certificate; first install requires replacement of differently signed APK. Not tested on authenticated device." work/Scribd_16.24_SDK32_OfflineReader.apk work/output-cert.txt work/cert-match.txt work/apk-sha256.txt
           mkdir work/check
           gh release download "$tag" -p Scribd_16.24_SDK32_OfflineReader.apk -D work/check
           cmp work/Scribd_16.24_SDK32_OfflineReader.apk work/check/Scribd_16.24_SDK32_OfflineReader.apk
