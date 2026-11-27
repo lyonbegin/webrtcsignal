@@ -63,12 +63,48 @@ public final class LocalPdfs {
       Button local=new Button(a);local.setText("로컬 열람");local.setTextSize(12);
       local.setOnClickListener(v->a.startActivity(new Intent(a,LocalPdfActivity.class).putExtra("pick",true)));
       Button logs=new Button(a);logs.setText("로그");logs.setTextSize(12);logs.setOnClickListener(v->showLogs(a));
-      bar.addView(local);bar.addView(logs);
+      Button progress=new Button(a);progress.setText("로컬");progress.setTextSize(12);
+      progress.setOnClickListener(v->showLocalProgress(a));
+      bar.addView(progress);bar.addView(local);bar.addView(logs);
       int margin=Math.round(78*a.getResources().getDisplayMetrics().density);
       FrameLayout.LayoutParams params=new FrameLayout.LayoutParams(-2,-2,Gravity.BOTTOM|Gravity.END);
       params.bottomMargin=margin;content.addView(bar,params);
       log("UI "+a.getClass().getSimpleName());
     } catch(Throwable t){error("UI",t);}
+  }
+  /** Read-only status of existing local records; no document opening or copying. */
+  private static void showLocalProgress(Activity host){
+    if(host.isFinishing()||host.isDestroyed()||app==null)return;
+    LinearLayout layout=new LinearLayout(host);
+    layout.setOrientation(LinearLayout.VERTICAL);
+    int pad=Math.round(20*host.getResources().getDisplayMetrics().density);
+    layout.setPadding(pad,pad,pad,pad);
+    TextView count=new TextView(host);count.setTextSize(20);
+    TextView state=new TextView(host);state.setTextSize(15);
+    TextView note=new TextView(host);note.setTextSize(13);
+    note.setText("선별 목록 7,074건과의 대조는 미구현입니다. 저장 기록 수는 실제 파일 수와 다를 수 있습니다.");
+    layout.addView(count);layout.addView(state);layout.addView(note);
+    AlertDialog dialog=new AlertDialog.Builder(host).setTitle("로컬 진행 상황")
+      .setView(layout).setPositiveButton("닫기",null).create();
+    SharedPreferences prefs=app.getSharedPreferences(PREFS,0);
+    Runnable refresh=new Runnable(){
+      public void run(){
+        if(!dialog.isShowing()||host.isFinishing()||host.isDestroyed()){
+          if(dialog.isShowing())dialog.dismiss();
+          return;
+        }
+        int saved=0;
+        for(Map.Entry<String,?> entry:prefs.getAll().entrySet())
+          if(entry.getKey().startsWith("doc_") && entry.getValue() instanceof String) saved++;
+        int active;
+        synchronized(ACTIVE){active=ACTIVE.size();}
+        count.setText("저장 완료 기록: "+saved+"건");
+        state.setText("현재 기존 저장 작업: "+active+"건");
+        MAIN.postDelayed(this,1000);
+      }
+    };
+    dialog.setOnDismissListener(d->MAIN.removeCallbacks(refresh));
+    dialog.show();refresh.run();
   }
   public static void stageFile(Object fragment,File file){stage(fragment,file,null);}
   public static void stageProvider(Object fragment,Object provider){stage(fragment,null,provider);}
