@@ -1,0 +1,80 @@
+name: SDK32 offline reader component build
+on:
+  push:
+    branches: [test/scribd-sdk32-offline-reader-20261127]
+    paths: ['.github/workflows/scribd-sdk32-offline-reader.yml','android/scribdlocal/src/**']
+permissions:
+  contents: write
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Compile offline reader Java and DEX
+        run: |
+          set -euo pipefail
+          mkdir -p work/classes work/dex
+          android="$ANDROID_HOME/platforms/android-35/android.jar"
+          test -f "$android" || sdkmanager 'platforms;android-35'
+          bt=$(find "$ANDROID_HOME/build-tools" -mindepth 1 -maxdepth 1 -type d | sort -V | tail -1)
+          javac --release 8 -cp "$android" -d work/classes $(find android/scribdlocal/src -name '*.java')
+          "$bt/d8" --min-api 32 --lib "$android" --output work/dex $(find work/classes -name '*.class')
+          test -s work/dex/classes.dex
+          echo OFFLINE_COMPONENT_COMPILED
+      - name: Verify and preserve exact existing SDK32 APK
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          test "$(gh repo view "$GITHUB_REPOSITORY" --json visibility --jq .visibility)" = PRIVATE
+          gh release download scribd-sdk32-usbtest-45996034971-1 -p Scribd_16.24_SDK32_USBTest.apk -D work
+          echo 'd644e8b7cedbb42c2195e259d01dec5973e8f87635b73e0aa0c890f265e7f08a  work/Scribd_16.24_SDK32_USBTest.apk' | sha256sum -c
+          python3 - <<'PY'
+          from pathlib import Path
+          import zipfile,re
+          w=Path('work')
+          with zipfile.ZipFile(w/'Scribd_16.24_SDK32_USBTest.apk') as a,zipfile.ZipFile(w/'unsigned.apk','w') as o:
+              assert 'classes9.dex' in a.namelist()
+              for i in a.infolist():
+                  n=i.filename
+                  if re.match(r'^META-INF/(?:MANIFEST\.MF|[^/]+\.(?:SF|RSA|DSA|EC))$',n,re.I):continue
+                  o.writestr(i,(w/'dex/classes.dex').read_bytes() if n=='classes9.dex' else a.read(n))
+          with zipfile.ZipFile(w/'Scribd_16.24_SDK32_USBTest.apk') as a,zipfile.ZipFile(w/'unsigned.apk') as b:
+              assert b.testzip() is None
+              for n in b.namelist():
+                  if n!='classes9.dex':assert a.read(n)==b.read(n),n
+              print('ONLY_CLASSES9_CHANGED')
+          PY
+      - name: Existing certificate gate and release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          EXISTING_P12: ${{ secrets.SCRIBD_LOCAL_P12_B64 }}
+        run: |
+          set -euo pipefail
+          if [ -z "$EXISTING_P12" ]; then
+            echo '::warning::Existing signing key is not available to this workflow. No installable APK was published.'
+            echo 'Component compiled and unsigned APK assembled. Signing blocked; no APK release.' >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          umask 077
+          key="$RUNNER_TEMP/scribd-local.p12"
+          trap 'rm -f "$key"' EXIT
+          printf '%s' "$EXISTING_P12" | base64 -d > "$key"
+          bt=$(find "$ANDROID_HOME/build-tools" -mindepth 1 -maxdepth 1 -type d | sort -V | tail -1)
+          "$bt/zipalign" -P 16 -f 4 work/unsigned.apk work/aligned.apk
+          "$bt/apksigner" sign --ks "$key" --ks-key-alias scribd-local --ks-pass pass:android --key-pass pass:android --out work/Scribd_16.24_SDK32_OfflineReader.apk work/aligned.apk
+          "$bt/apksigner" verify --print-certs work/Scribd_16.24_SDK32_USBTest.apk > work/input-cert.txt
+          "$bt/apksigner" verify --print-certs work/Scribd_16.24_SDK32_OfflineReader.apk > work/output-cert.txt
+          diff <(grep 'certificate SHA-256 digest:' work/input-cert.txt) <(grep 'certificate SHA-256 digest:' work/output-cert.txt)
+          "$bt/zipalign" -c -P 16 4 work/Scribd_16.24_SDK32_OfflineReader.apk
+          tag="scribd-sdk32-offline-reader-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
+          gh release create "$tag" --target "$GITHUB_SHA" --title "SDK32 offline reader test" --notes "Reader completion tracking only; original cache and access checks unchanged. Not tested on authenticated device." work/Scribd_16.24_SDK32_OfflineReader.apk
+          mkdir work/check
+          gh release download "$tag" -p Scribd_16.24_SDK32_OfflineReader.apk -D work/check
+          cmp work/Scribd_16.24_SDK32_OfflineReader.apk work/check/Scribd_16.24_SDK32_OfflineReader.apk
+          echo "APK_URL=https://github.com/$GITHUB_REPOSITORY/releases/download/$tag/Scribd_16.24_SDK32_OfflineReader.apk"
