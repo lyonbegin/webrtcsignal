@@ -169,31 +169,49 @@ jobs:
                   bounds=list(map(int,re.findall(r"\d+",n.get("bounds",""))))
                   if len(bounds)==4 and bounds[2]>bounds[0] and bounds[3]>bounds[1]:
                       return ((bounds[0]+bounds[2])//2,(bounds[1]+bounds[3])//2)
-          for i in range(3):
+          def chrome_first_run(nodes, labels):
+              if not any(n.get("package")=="com.android.chrome" for n in nodes): return None
+              if not any(x.casefold()=="welcome to chrome" for x in labels): return None
+              for n in nodes:
+                  if n.get("package")!="com.android.chrome": continue
+                  if not any(n.get(k,"").strip().casefold()=="use without an account" for k in ("text","content-desc")): continue
+                  bounds=list(map(int,re.findall(r"\d+",n.get("bounds",""))))
+                  if len(bounds)==4 and bounds[2]>bounds[0] and bounds[3]>bounds[1]:
+                      return ((bounds[0]+bounds[2])//2,(bounds[1]+bounds[3])//2)
+          deadline=time.monotonic()+150
+          chrome_setup_done=False
+          last_labels=[]
+          status="LOGIN_UI_NOT_CONFIRMED"
+          while time.monotonic()<deadline:
               try:
                   nodes=snap("prelogin-ui")
-              except Exception:
-                  if i==2: raise
+              except Exception as exc:
+                  print("UI_SNAPSHOT_RETRY",type(exc).__name__,flush=True)
                   time.sleep(3)
                   continue
               labels=public_labels(nodes)
-              pathlib.Path("evidence/login-ui.txt").write_text("\n".join(labels)+"\n",encoding="utf-8")
-              if login_form(nodes):
-                  print("LOGIN_FORM_CONFIRMED",flush=True)
-                  pathlib.Path("evidence/login-status.txt").write_text("LOGIN_FORM_CONFIRMED\n")
+              last_labels=labels
+              packages=sorted(set(n.get("package","") for n in nodes if n.get("package")))
+              print("PRELOGIN_UI_PACKAGES",",".join(packages),flush=True)
+              coord=chrome_first_run(nodes,labels)
+              if coord and not chrome_setup_done:
+                  adb("shell","input","tap",str(coord[0]),str(coord[1]))
+                  chrome_setup_done=True
+                  print("CHROME_FIRST_RUN_CONTINUE_WITHOUT_GOOGLE_ACCOUNT",flush=True)
+                  time.sleep(8)
+                  continue
+              if login_form(nodes) and not any(x.casefold()=="welcome to chrome" for x in labels):
+                  status="LOGIN_FORM_CONFIRMED"
                   break
               coord=find_login(nodes)
-              if coord and i<2:
+              if coord and "com.scribd.app.reader0.docs" in packages:
                   adb("shell","input","tap",str(coord[0]),str(coord[1]))
-                  time.sleep(4)
+                  time.sleep(6)
                   continue
-              if any(re.search(r"^(log ?in|sign in|로그인)$",x,re.I) for x in labels):
-                  print("LOGIN_ENTRY_VISIBLE_FORM_NOT_VERIFIED",flush=True)
-                  pathlib.Path("evidence/login-status.txt").write_text("LOGIN_ENTRY_VISIBLE_FORM_NOT_VERIFIED\n")
-              else:
-                  print("LOGIN_UI_NOT_CONFIRMED",flush=True)
-                  pathlib.Path("evidence/login-status.txt").write_text("LOGIN_UI_NOT_CONFIRMED\n")
-              break
+              time.sleep(4)
+          pathlib.Path("evidence/login-ui.txt").write_text("\n".join(last_labels)+"\n",encoding="utf-8")
+          pathlib.Path("evidence/login-status.txt").write_text(status+"\n",encoding="utf-8")
+          print(status,flush=True)
           print("PRELOGIN_VISIBLE_LABELS",flush=True)
           print(pathlib.Path("evidence/login-ui.txt").read_text(encoding="utf-8"),flush=True)
           PY
