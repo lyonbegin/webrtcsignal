@@ -19,6 +19,16 @@ jobs:
         with:
           distribution: temurin
           java-version: '17'
+      - name: Initialize Android SDK command-line tools
+        uses: android-actions/setup-android@v3
+      - name: Verify Android SDK environment
+        shell: bash
+        run: |
+          set -euo pipefail
+          command -v sdkmanager
+          sdkmanager --version
+          test -d "$ANDROID_HOME"
+          java -version
       - name: Compile original local viewer source as isolated SDK32 diagnostic
         shell: bash
         run: |
@@ -71,7 +81,7 @@ jobs:
           arch: x86_64
           profile: pixel_6
           script: |
-            set -e
+            set -eo pipefail
             adb shell getprop ro.build.version.sdk | tee evidence/api.txt
             adb shell getprop ro.dalvik.vm.native.bridge | tee evidence/native-bridge.txt
             grep -Fx 35 evidence/api.txt
