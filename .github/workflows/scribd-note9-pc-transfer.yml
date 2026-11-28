@@ -48,6 +48,9 @@ jobs:
           javac --release 8 -d work/tests android/scribdlocal/src/com/hitel/scribdlocal/PcWire.java android/scribdlocal/qa/PcWireProbe.java
           python android/scribdlocal/qa/test_pc_transfer.py
   api29:
+    needs: test
+    permissions:
+      contents: write
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
@@ -193,3 +196,39 @@ jobs:
           grep -F 'application-debuggable' work/unsigned-debug.apk.badging
           ! grep -F 'application-debuggable' work/unsigned-normal.apk.badging
           echo 'API29_NORMAL_AND_DEBUG_MANIFEST_VERIFIED'
+      - name: Sign with existing authorized repository key and publish
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          KEY_B64: ${{ secrets.SCRIBD_LOCAL_P12_B64 }}
+          FALLBACK_KEY_B64: ${{ secrets.SCRIBD_OFFLINE_P12_B64 }}
+          FALLBACK_PASSWORD: ${{ secrets.SCRIBD_OFFLINE_P12_PASSWORD }}
+        run: |
+          set -euo pipefail
+          umask 077
+          test "$(gh repo view "$GITHUB_REPOSITORY" --json visibility --jq .visibility)" = PRIVATE
+          sdk="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
+          bt=$(find "$sdk/build-tools" -mindepth 1 -maxdepth 1 -type d | sort -V | tail -1)
+          key="$RUNNER_TEMP/note9-signing.p12"
+          trap 'rm -f "$key"' EXIT
+          if [ -n "$KEY_B64" ]; then
+            printf '%s' "$KEY_B64" | base64 -d > "$key"
+            export KEY_PASSWORD=android
+          elif [ -n "$FALLBACK_KEY_B64" ] && [ -n "$FALLBACK_PASSWORD" ]; then
+            printf '%s' "$FALLBACK_KEY_B64" | base64 -d > "$key"
+            export KEY_PASSWORD="$FALLBACK_PASSWORD"
+          else
+            echo '::error::Existing authorized signing key is unavailable; cannot publish an update-compatible APK.'
+            exit 1
+          fi
+          expected=7d54a212c5690886c2986af521f777abb06e0f3b9ac6307e3bf70456bd3b6dd1
+          apk=work/Scribd_16.24_Android10_PC_Push_Debug.apk
+          "$bt/zipalign" -P 16 -f 4 work/unsigned-debug.apk work/aligned-debug.apk
+          "$bt/apksigner" sign --ks "$key" --ks-key-alias scribd-local --ks-pass env:KEY_PASSWORD --key-pass env:KEY_PASSWORD --out "$apk" work/aligned-debug.apk
+          "$bt/apksigner" verify --verbose --print-certs "$apk" > work/signature.txt
+          grep -F "Signer #1 certificate SHA-256 digest: $expected" work/signature.txt
+          "$bt/zipalign" -c -P 16 4 "$apk"
+          "$bt/aapt" dump badging "$apk" | grep -F 'application-debuggable'
+          sha256sum "$apk" | tee work/apk-sha256.txt
+          tag="scribd-note9-pc-debug-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
+          gh release create "$tag" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --latest=false --title "Note9 API29 PC transport debug test" --notes "Signed API29 debug test build. Physical device verification not performed." "$apk" work/signature.txt work/apk-sha256.txt
