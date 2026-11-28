@@ -236,6 +236,7 @@ jobs:
           sleep 20
           adb shell pidof "$PKG" | tee evidence/pid.txt
           adb shell dumpsys activity activities | grep -E 'mResumedActivity|topResumedActivity' | tee evidence/activity.txt
+          grep -F "$PKG" evidence/activity.txt
           adb exec-out screencap -p > evidence/prelogin.png
           echo SDK32_TEST_INSTALL_AND_LAUNCH_CHECKED | tee evidence/status.txt
           "$RUNNER_TEMP/scribd-milestone" APP_LAUNCH_CHECKED success
