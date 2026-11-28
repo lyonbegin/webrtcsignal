@@ -14,7 +14,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 65
     env:
-      SOURCE_SHA: c7747d4f1ef5d46828f5c12273856d9b5aa33035
+      SOURCE_SHA: c845b189f41d8eeae1ca11edaa488496c83cbf44
       SIGNING_TAG: hitel-gallery-private-debug-signing-v1
     steps:
       - uses: actions/checkout@v4
