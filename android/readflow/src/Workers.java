@@ -31,6 +31,10 @@ public final class Workers {
     private long countSerial;
     private boolean countingFolders;
     private int resumeCount;
+    private String seedEpoch = "";
+    private int seedOffset;
+    private boolean seedReady;
+    private String[] seedIds = new String[0];
     private int succeeded, failed;
     private String queueInfo = "목록 시작을 눌러 주십시오.", lastError = "";
     private long handshakeAt;
@@ -107,13 +111,18 @@ public final class Workers {
         countingFolders = true; lastError = ""; queueInfo = "PC 저장 성공 기록 읽는 중"; render();
         new Thread(() -> {
             String failure = "";
-            try { pc.load(folder); } catch (Exception e) { failure = OriginalApi.reason(e); }
+            String[] ids = new String[0];
+            try { pc.load(folder); ids = pc.snapshot(); } catch (Exception e) { failure = OriginalApi.reason(e); }
             final String problem = failure;
+            final String[] loadedIds = ids;
             main.post(() -> {
                 if (serial != countSerial) return;
                 countingFolders = false;
                 if (!problem.isEmpty()) { lastError = problem; queueInfo = "성공 기록 읽기 실패"; render(); return; }
                 resumeCount = pc.baseline();
+                // A new JS queue receives the saved IDs before its first scan.
+                // An existing paused queue keeps its original seed and cursor.
+                if (seedEpoch.isEmpty()) seedIds = loadedIds;
                 enabled = true;
                 queueInfo = "기존 보관 " + resumeCount + " · PC 성공 기록 " + pc.size();
                 Activity a = activity.get(); if (a != null) screen(a, true);
@@ -175,15 +184,32 @@ public final class Workers {
         String recovery = recoverQueue ? "window.hitelWorkerQueue.recover(" + new JSONArray(java.util.Arrays.asList(pool.activeIds())) + ");" : "";
         recoverQueue = false;
         try {
-            w.evaluateJavascript(script + ";" + recovery + "window.hitelWorkerQueue.start("+resumeCount+");JSON.stringify(window.hitelWorkerQueue.take("+count+"))", raw -> {
+            int from = Math.min(seedOffset, seedIds.length);
+            int to = seedReady ? from : Math.min(from + 4096, seedIds.length);
+            JSONArray seed = new JSONArray(java.util.Arrays.asList(java.util.Arrays.copyOfRange(seedIds, from, to)));
+            String boot = "window.hitelWorkerQueue.start(" + resumeCount + "," + JSONObject.quote(seedEpoch)
+                + "," + from + "," + seed + "," + seedIds.length + ");";
+            w.evaluateJavascript(script + ";" + recovery + boot + "JSON.stringify(window.hitelWorkerQueue.take("+count+"))", raw -> {
                 if (serial != handshakeSerial) return;
                 handshake = false;
                 try {
                     Object value = new JSONTokener(raw).nextValue();
                     if (!(value instanceof String)) throw new IOException("QUEUE_RESPONSE_INVALID");
                     JSONObject batch = new JSONObject((String)value), status = batch.getJSONObject("status");
-                    queueInfo = "목록 " + status.optInt("seen") + " · 대기 " + status.optInt("buffered")
-                        + " · 읽은 페이지 " + status.optInt("scanned") + " · 재개 기준 " + status.optInt("skipCount");
+                    String epoch = status.getString("epoch");
+                    boolean started = status.optBoolean("started");
+                    if (!epoch.equals(seedEpoch) && !started) {
+                        // WebView replaced: refresh the exact set once and seed the new epoch.
+                        seedIds = pc.snapshot();
+                    }
+                    seedEpoch = epoch;
+                    seedOffset = status.optInt("seededCount");
+                    seedReady = started;
+                    queueInfo = !started
+                        ? "PC 저장 기록 적용 " + seedOffset + "/" + seedIds.length
+                        : "목록 " + status.optInt("seen") + " · 대기 " + status.optInt("buffered")
+                        + " · 읽은 페이지 " + status.optInt("scanned") + " · 재개 기준 " + status.optInt("skipCount")
+                        + " · PC 저장분 건너뜀 " + status.optInt("skippedSaved");
                     String error = status.optString("error");
                     if (!error.isEmpty()) { enabled = false; lastError = error; }
                     JSONArray jobs = batch.getJSONArray("jobs");
@@ -382,6 +408,7 @@ public final class Workers {
         synchronized int baseline() { return resumeBaseline; }
         synchronized boolean contains(String id) { return saved.contains(id); }
         synchronized int size() { return saved.size(); }
+        synchronized String[] snapshot() { return saved.toArray(new String[0]); }
 
         synchronized void record(String id) throws Exception {
             if (!loaded || !validId(id)) throw new IOException("LEDGER_NOT_READY");
