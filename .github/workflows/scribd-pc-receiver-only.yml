@@ -6,7 +6,17 @@ on:
 permissions:
   contents: write
 jobs:
+  prepare:
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Prepare isolated draft receiver release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          gh release create "scribd-pc-receiver-fix2-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}" --target "$GITHUB_SHA" --draft --latest=false --title "Scribd PC receiver Fix2 — APK unchanged" --notes "Python receiver only. Validation in progress."
   test:
+    needs: prepare
     strategy:
       fail-fast: false
       matrix:
@@ -15,6 +25,8 @@ jobs:
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
+        with:
+          sparse-checkout: android/scribdlocal
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
@@ -31,19 +43,20 @@ jobs:
           mkdir -p work/tests
           javac --release 8 -d work/tests android/scribdlocal/src/com/hitel/scribdlocal/PcWire.java android/scribdlocal/qa/PcWireProbe.java
           python android/scribdlocal/qa/test_pc_transfer.py 2>&1 | tee work/receiver-tests.txt
-      - uses: actions/upload-artifact@v4
-        with:
-          name: receiver-tests-${{ matrix.os }}
-          path: work/receiver-tests.txt
+      - name: Store receiver test log in draft release
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          cp work/receiver-tests.txt "work/tests-${{ matrix.os }}.txt"
+          gh release upload "scribd-pc-receiver-fix2-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}" "work/tests-${{ matrix.os }}.txt"
   publish:
     needs: test
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/download-artifact@v4
-        with:
-          path: test-results
       - name: Package Python only and verify no Android changes
         run: |
           set -euo pipefail
@@ -52,8 +65,6 @@ jobs:
           mkdir -p work
           cp android/scribdlocal/pc_receiver.py work/pc_receiver.py
           cp android/scribdlocal/RECEIVER_FIX.md work/RECEIVER_FIX.md
-          cp test-results/receiver-tests-windows-2025/receiver-tests.txt work/windows-tests.txt
-          cp test-results/receiver-tests-ubuntu-24.04/receiver-tests.txt work/linux-tests.txt
           python3 - <<'PY'
           from pathlib import Path
           import zipfile
@@ -68,7 +79,8 @@ jobs:
         run: |
           set -euo pipefail
           tag="scribd-pc-receiver-fix2-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
-          gh release create "$tag" --target "$GITHUB_SHA" --latest=false --title "Scribd PC receiver Fix2 — existing APK unchanged" --notes-file work/RECEIVER_FIX.md work/pc_receiver.py work/Scribd_PC_Receiver_Fix2.zip work/windows-tests.txt work/linux-tests.txt work/sha256.txt
+          gh release upload "$tag" work/pc_receiver.py work/Scribd_PC_Receiver_Fix2.zip work/sha256.txt
+          gh release edit "$tag" --draft=false --latest=false --notes-file work/RECEIVER_FIX.md
           mkdir work/recheck
           gh release download "$tag" -p pc_receiver.py -p Scribd_PC_Receiver_Fix2.zip -D work/recheck
           cmp work/pc_receiver.py work/recheck/pc_receiver.py
