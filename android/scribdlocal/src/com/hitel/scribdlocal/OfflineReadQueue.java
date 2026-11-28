@@ -27,7 +27,6 @@ final class OfflineReadQueue {
   private static final Handler MAIN = new Handler(Looper.getMainLooper());
   private static final String PREF = "hitel_offline_read_queue_v1";
   private static final long TIMEOUT_MS = 30000;
-  private static final int EXPECTED = 7074;
   private static SharedPreferences prefs;
   private static Context app;
   private static final ExecutorService CHECKER=Executors.newSingleThreadExecutor();
@@ -86,7 +85,7 @@ final class OfflineReadQueue {
         }
       }
     }
-    if (unique.size() != EXPECTED) throw new java.io.IOException("Expected " + EXPECTED + " unique IDs, got " + unique.size());
+    if (unique.isEmpty()) throw new java.io.IOException("No valid document IDs in list");
     String raw = android.text.TextUtils.join("\n", unique);
     if (raw.equals(prefs.getString("ids", ""))) return;
     if (!prefs.edit().putString("ids", raw).putInt("cursor", 0).commit())
@@ -95,7 +94,7 @@ final class OfflineReadQueue {
   }
 
   private static void start(Activity host) {
-    if (ids.length != EXPECTED || cursor >= ids.length || inFlight) return;
+    if (ids.length == 0 || cursor >= ids.length || inFlight) return;
     if (!prefs.edit().putBoolean("enabled", true).commit()) {
       status = "오프라인 모드 저장 실패"; return;
     }
@@ -263,18 +262,18 @@ final class OfflineReadQueue {
       host.startActivity(new Intent(host, LocalPdfActivity.class).putExtra("offline_list", true));
     });
     Button go = new Button(host); go.setText("시작 / 계속");
-    go.setOnClickListener(v -> { if (!running && !inFlight && ids.length == EXPECTED) { dialog.dismiss(); start(host); } });
+    go.setOnClickListener(v -> { if (!running && !inFlight && ids.length > 0) { dialog.dismiss(); start(host); } });
     Button hold = new Button(host); hold.setText("일시정지"); hold.setOnClickListener(v -> pause());
     Button end = new Button(host); end.setText("중지"); end.setOnClickListener(v -> stop());
     layout.addView(select); layout.addView(go); layout.addView(hold); layout.addView(end);
     Runnable refresh = new Runnable() {
       public void run() {
         if (!dialog.isShowing() || host.isFinishing() || host.isDestroyed()) return;
-        count.setText(cursor + " / " + EXPECTED + " (" + String.format(java.util.Locale.ROOT,"%.2f", cursor * 100.0 / EXPECTED) + "%)");
-        progress.setMax(EXPECTED); progress.setProgress(cursor);
+        count.setText(cursor + " / " + ids.length + " (" + String.format(java.util.Locale.ROOT,"%.2f", (ids.length == 0 ? 0.0 : cursor * 100.0 / ids.length)) + "%)");
+        progress.setMax(ids.length); progress.setProgress(cursor);
         current.setText(cursor < ids.length ? "현재 순번: " + (cursor + 1) + " · ID: " + ids[cursor] : "현재 순번: -");
-        detail.setText(status + "\n남은 자료: " + (EXPECTED-cursor));
-        select.setEnabled(!running && !inFlight); go.setEnabled(!running && !inFlight && ids.length==EXPECTED && cursor<ids.length);
+        detail.setText(status + "\n남은 자료: " + (ids.length-cursor));
+        select.setEnabled(!running && !inFlight); go.setEnabled(!running && !inFlight && ids.length>0 && cursor<ids.length);
         MAIN.postDelayed(this, 1000);
       }
     };
