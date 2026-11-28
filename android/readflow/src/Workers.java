@@ -39,7 +39,7 @@ public final class Workers {
         File base = app.getExternalFilesDir(Environment.DIRECTORY_DOCUMENTS);
         folder = new File(base == null ? app.getFilesDir() : base, "ReadFlow");
         if (!folder.isDirectory() && !folder.mkdirs()) throw new IOException("CREATE_DIRECTORY_FAILED");
-        pc = new PcTransfer(new File(app.getFilesDir(), "workers.success.jsonl"));
+        pc = new PcTransfer(new File(folder, "workers.jsonl"));
         try (InputStream in = app.getAssets().open("hitel_worker_queue.js"); ByteArrayOutputStream out = new ByteArrayOutputStream()) {
             byte[] b = new byte[8192]; int n;
             while ((n = in.read(b)) != -1) out.write(b, 0, n);
@@ -107,13 +107,13 @@ public final class Workers {
         countingFolders = true; lastError = ""; queueInfo = "PC 저장 성공 기록 읽는 중"; render();
         new Thread(() -> {
             String failure = "";
-            try { pc.load(); } catch (Exception e) { failure = OriginalApi.reason(e); }
+            try { pc.load(folder); } catch (Exception e) { failure = OriginalApi.reason(e); }
             final String problem = failure;
             main.post(() -> {
                 if (serial != countSerial) return;
                 countingFolders = false;
                 if (!problem.isEmpty()) { lastError = problem; queueInfo = "성공 기록 읽기 실패"; render(); return; }
-                resumeCount = LEGACY_ARCHIVED_PREFIX;
+                resumeCount = pc.baseline();
                 enabled = true;
                 queueInfo = "기존 보관 " + resumeCount + " · PC 성공 기록 " + pc.size();
                 Activity a = activity.get(); if (a != null) screen(a, true);
@@ -264,14 +264,7 @@ public final class Workers {
     }
     private synchronized void log(String event, String id, String detail) {
         try {
-            File file = new File(folder, "workers.jsonl");
-            if (file.length() > 4L*1024*1024) {
-                File previous = new File(folder, "workers.previous.jsonl");
-                if (previous.exists()) previous.delete(); file.renameTo(previous);
-            }
-            JSONObject line = new JSONObject().put("time", System.currentTimeMillis()).put("event", event)
-                .put("examNo", id).put("detail", detail).put("thread", Thread.currentThread().getName());
-            try (FileOutputStream out = new FileOutputStream(file, true)) { out.write((line+"\n").getBytes("UTF-8")); }
+            pc.append(event, id, detail, false);
         } catch (Exception e) { android.util.Log.e("ReadFlowWorkers", "LOG_WRITE_FAILED", e); }
     }
 
@@ -280,44 +273,87 @@ public final class Workers {
         private final File ledger;
         private final java.util.HashSet<String> saved = new java.util.HashSet<>();
         private boolean loaded;
+        private int resumeBaseline = -1;
         PcTransfer(File ledger) { this.ledger = ledger; }
 
-        synchronized void load() throws IOException {
-            if (loaded) return;
-            if (ledger.exists()) {
-                try (BufferedReader r = new BufferedReader(new InputStreamReader(
-                        new FileInputStream(ledger), java.nio.charset.StandardCharsets.UTF_8))) {
-                    String line;
-                    while ((line = r.readLine()) != null) {
-                        try {
-                            JSONObject j = new JSONObject(line);
-                            String id = j.optString("examNo");
-                            if ("PC_SAVED".equals(j.optString("status")) && validId(id))
-                                saved.add(id);
-                        } catch (JSONException ignored) {
-                            // A torn final line cannot prove a completed PC save.
+        // Keep the existing log schema and existing log location. No rotation.
+        // A single monitor serializes progress and durable PC acknowledgments.
+        synchronized void append(String event, String id, String detail, boolean durable) throws Exception {
+            JSONObject line = new JSONObject().put("time", System.currentTimeMillis())
+                .put("event", event).put("examNo", id).put("detail", detail)
+                .put("thread", Thread.currentThread().getName());
+            try (RandomAccessFile f = new RandomAccessFile(ledger, "rw")) {
+                long end = f.length();
+                if (end > 0) {
+                    f.seek(end - 1);
+                    int last = f.read();
+                    f.seek(end);
+                    if (last != '\n') f.write('\n');
+                }
+                f.write((line.toString() + "\n").getBytes(java.nio.charset.StandardCharsets.UTF_8));
+                if (durable) f.getFD().sync();
+            }
+        }
+
+        private void readLog(File file) throws IOException {
+            if (!file.exists()) return;
+            try (BufferedReader r = new BufferedReader(new InputStreamReader(
+                    new FileInputStream(file), java.nio.charset.StandardCharsets.UTF_8))) {
+                String line;
+                while ((line = r.readLine()) != null) {
+                    try {
+                        JSONObject j = new JSONObject(line);
+                        String id = j.optString("examNo");
+                        String event = j.optString("event"), detail = j.optString("detail");
+                        if (validId(id) && ("PC_SAVED".equals(event)
+                            || ("SUCCESS".equals(event) && detail.contains(" · PC_SAVED"))))
+                            saved.add(id);
+                        if ("RESUME_BASELINE".equals(event)) {
+                            int value = Integer.parseInt(detail);
+                            if (value < LEGACY_ARCHIVED_PREFIX)
+                                throw new IOException("INVALID_RESUME_BASELINE");
+                            if (resumeBaseline != -1 && resumeBaseline != value)
+                                throw new IOException("CONFLICTING_RESUME_BASELINE");
+                            resumeBaseline = value;
                         }
+                    } catch (JSONException | NumberFormatException ignored) {
+                        // A torn line is not evidence of successful PC storage.
                     }
                 }
+            }
+        }
+
+        synchronized void load(File root) throws Exception {
+            if (loaded) return;
+            saved.clear();
+            resumeBaseline = -1;
+            readLog(new File(root, "workers.previous.jsonl"));
+            readLog(ledger);
+            if (resumeBaseline == -1) {
+                // First upgrade only: reproduce the old APK's resume calculation
+                // exactly, including its original archived prefix.
+                String[] names = root.list();
+                if (names == null) throw new IOException("RESUME_DIRECTORY_LIST_FAILED");
+                int count = 0;
+                java.util.regex.Pattern exam = java.util.regex.Pattern.compile("[1-9][0-9]{0,9}");
+                for (String name : names) if (exam.matcher(name).matches()) count++;
+                int value = Math.addExact(LEGACY_ARCHIVED_PREFIX, count);
+                append("RESUME_BASELINE", "", Integer.toString(value), true);
+                resumeBaseline = value;
             }
             loaded = true;
         }
         static boolean validId(String id) {
             return id != null && id.matches("[1-9][0-9]{0,9}") && Long.parseLong(id) <= Integer.MAX_VALUE;
         }
+        synchronized int baseline() { return resumeBaseline; }
         synchronized boolean contains(String id) { return saved.contains(id); }
         synchronized int size() { return saved.size(); }
 
         synchronized void record(String id) throws Exception {
             if (!loaded || !validId(id)) throw new IOException("LEDGER_NOT_READY");
             if (saved.contains(id)) return;
-            JSONObject j = new JSONObject().put("examNo", id).put("status", "PC_SAVED")
-                .put("time", System.currentTimeMillis());
-            try (FileOutputStream f = new FileOutputStream(ledger, true)) {
-                // Leading newline isolates a possible torn previous record.
-                f.write(("\n" + j.toString() + "\n").getBytes(java.nio.charset.StandardCharsets.UTF_8));
-                f.getFD().sync();
-            }
+            append("PC_SAVED", id, "PC_ACK_SHA256_VERIFIED", true);
             saved.add(id);
         }
 
