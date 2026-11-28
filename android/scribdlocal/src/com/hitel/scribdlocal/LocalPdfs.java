@@ -36,7 +36,7 @@ public final class LocalPdfs {
     PcPush.init(app);
     log("INIT Scribd 16.24 local PDF build 1");
     application.registerActivityLifecycleCallbacks(new Application.ActivityLifecycleCallbacks(){
-      public void onActivityCreated(Activity a,Bundle b){}
+      public void onActivityCreated(Activity a,Bundle b){readerLifecycle("CREATE",a); }
       public void onActivityStarted(Activity a){}
       public void onActivityResumed(Activity a){
         OfflineReadQueue.onResumed(a);
@@ -47,7 +47,7 @@ public final class LocalPdfs {
       public void onActivityPaused(Activity a){OfflineReadQueue.onPaused(a);}
       public void onActivityStopped(Activity a){}
       public void onActivitySaveInstanceState(Activity a,Bundle b){}
-      public void onActivityDestroyed(Activity a){}
+      public void onActivityDestroyed(Activity a){readerLifecycle("DESTROY",a); }
     });
     final Thread.UncaughtExceptionHandler previous=Thread.getDefaultUncaughtExceptionHandler();
     Thread.setDefaultUncaughtExceptionHandler((thread,error)->{
@@ -55,6 +55,11 @@ public final class LocalPdfs {
       if(previous!=null)previous.uncaughtException(thread,error);
       else {android.os.Process.killProcess(android.os.Process.myPid());System.exit(10);}
     });
+  }
+  private static void readerLifecycle(String event,Activity a){
+    String n=a.getClass().getSimpleName();
+    if(n.equals("DocumentViewActivity")||n.equals("BookPageActivity"))
+      log("READER_ACTIVITY_"+event+" "+n+" instance="+System.identityHashCode(a)+" finishing="+a.isFinishing()+" changingConfig="+a.isChangingConfigurations());
   }
   private static void install(Activity a){
     try {
@@ -72,7 +77,7 @@ public final class LocalPdfs {
       int margin=Math.round(78*a.getResources().getDisplayMetrics().density);
       FrameLayout.LayoutParams params=new FrameLayout.LayoutParams(-2,-2,Gravity.BOTTOM|Gravity.END);
       params.bottomMargin=margin;content.addView(bar,params);
-      log("UI "+a.getClass().getSimpleName());
+      log("UI "+a.getClass().getSimpleName()+" instance="+System.identityHashCode(a)+" root="+System.identityHashCode(content));
     } catch(Throwable t){error("UI",t);}
   }
   /** Read-only status of existing local records; no document opening or copying. */
@@ -124,10 +129,11 @@ public final class LocalPdfs {
   /** Called only after PSPDFKit reports the original PDF has loaded successfully. */
   public static void loaded(Object fragment){
     // Queue notification must not depend on the separate export's SOURCES/ACTIVE maps.
+    log("READER_LOADED_CALLBACK fragment="+fragment.getClass().getSimpleName());
     readerLoaded(fragment);
     final Source source;
     synchronized(SOURCES){source=SOURCES.remove(fragment);}
-    if(source==null||app==null)return;
+    if(source==null||app==null){log("SAVE_SOURCE_UNAVAILABLE source="+(source!=null)+" app="+(app!=null));return;}
     synchronized(ACTIVE){if(!ACTIVE.add(source.id))return;}
     Object isolated=null;
     try {
