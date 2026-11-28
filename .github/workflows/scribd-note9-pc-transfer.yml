@@ -1,0 +1,61 @@
+name: Note9 API29 post-save transfer validation
+on:
+  push:
+    branches: [feature/scribd-note9-pc-transfer-20261128]
+    paths: ['android/scribdlocal/**', '.github/workflows/scribd-note9-pc-transfer.yml']
+permissions:
+  contents: read
+jobs:
+  test:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, windows-2025]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: android/scribdlocal
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Test Java and Python wire contract
+        shell: bash
+        env:
+          PC_TEST_CLASSES: ${{ github.workspace }}/work/tests
+        run: |
+          set -euo pipefail
+          mkdir -p work/tests
+          javac --release 8 -d work/tests android/scribdlocal/src/com/hitel/scribdlocal/PcWire.java android/scribdlocal/qa/PcWireProbe.java
+          python android/scribdlocal/qa/test_pc_transfer.py
+  api29:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: android/scribdlocal
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Compile helpers against actual Android API 29
+        shell: bash
+        run: |
+          set -euo pipefail
+          android="$ANDROID_HOME/platforms/android-29/android.jar"
+          test -f "$android" || sdkmanager 'platforms;android-29'
+          bt=$(find "$ANDROID_HOME/build-tools" -mindepth 1 -maxdepth 1 -type d | sort -V | tail -1)
+          mkdir -p work/classes work/dex
+          javac --release 8 -cp "$android" -d work/classes android/scribdlocal/src/com/hitel/scribdlocal/*.java
+          "$bt/d8" --min-api 29 --lib "$android" --output work/dex work/classes/com/hitel/scribdlocal/*.class
+          python3 -c "from pathlib import Path; b=Path('work/dex/classes.dex').read_bytes(); assert b[:8] in (b'dex\\n035\\0',b'dex\\n037\\0',b'dex\\n038\\0',b'dex\\n039\\0'); print('API29_HELPER_COMPILED',b[:8])"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: note9-api29-helper-compile-test
+          path: work/dex/classes.dex

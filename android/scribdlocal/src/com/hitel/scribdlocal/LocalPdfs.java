@@ -54,6 +54,7 @@ public final class LocalPdfs {
       if(previous!=null)previous.uncaughtException(thread,error);
       else {android.os.Process.killProcess(android.os.Process.myPid());System.exit(10);}
     });
+    try { PcPush.init(app); } catch(Exception e) { error("PC_INIT_FAIL",e); }
   }
   private static void install(Activity a){
     try {
@@ -178,6 +179,7 @@ public final class LocalPdfs {
           Uri published=publish(source,temp);
           log("SAVE_OK doc="+source.id+" bytes="+expected+" pages="+pages+" uri="+published);
           toast("Scribd-Local 폴더에 저장했습니다.");
+          PcPush.saved(source.id,published,expected);
         }catch(Throwable t){error("SAVE_FAIL doc="+source.id,t);toast("PDF 저장 실패 · 로그를 확인해 주세요.");}
         finally{
           if(temp!=null)temp.delete();
@@ -243,7 +245,7 @@ public final class LocalPdfs {
       values.clear();values.put(MediaStore.MediaColumns.IS_PENDING,0);
       if(resolver.update(uri,values,null,null)!=1)throw new IOException("cannot publish PDF");
       complete=true;
-      prefs.edit().putString("doc_"+source.id,uri.toString()).putString("last_uri",uri.toString()).apply();
+      PcPush.recordPublished(prefs,source.id,uri,file.length());
       if(previous!=null&&!previous.equals(uri.toString()))try{resolver.delete(Uri.parse(previous),null,null);}catch(Exception ignored){}
       return uri;
     }finally{if(!complete)resolver.delete(uri,null,null);}
@@ -277,7 +279,7 @@ public final class LocalPdfs {
       .setPositiveButton("복사",(d,w)->{
         ((ClipboardManager)host.getSystemService(Context.CLIPBOARD_SERVICE)).setPrimaryClip(ClipData.newPlainText("Scribd_Local_Log",text));
         Toast.makeText(host,"로그를 복사했습니다.",Toast.LENGTH_SHORT).show();
-      }).setNegativeButton("닫기",null).show();
+      }).setNeutralButton("PC 전송",(d,w)->PcPush.show(host)).setNegativeButton("닫기",null).show();
   }
 }
 
