@@ -1,0 +1,46 @@
+name: Verify actual published Supertonic APK DEX
+on:
+  push:
+    branches: [verify/gallery-published-dex-20261129]
+    paths: ['.github/workflows/gallery-published-dex-compare.yml']
+permissions:
+  contents: read
+jobs:
+  compare:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - name: Download both published APKs and compare actual DEX
+        run: |
+          set -euo pipefail
+          mkdir old new
+          gh release download hitel-gallery-supertonic-hud-na-46173438124 --repo "$GITHUB_REPOSITORY" -p '*.apk' -p SHA256SUMS.txt -p source.sha -D old
+          gh release download hitel-gallery-supertonic-pcm-fifo-46177132721 --repo "$GITHUB_REPOSITORY" -p '*.apk' -p SHA256SUMS.txt -p source.sha -D new
+          (cd old && sha256sum -c SHA256SUMS.txt && cat source.sha)
+          (cd new && sha256sum -c SHA256SUMS.txt && cat source.sha)
+          python3 - <<'PY'
+          import pathlib,zipfile,hashlib,re
+          def inspect(folder):
+              p=next(pathlib.Path(folder).glob('*.apk'))
+              result={}
+              markers=[b'XR_PCM_FIRST_WRITE_BEGIN',b'XR_PCM_HEAD_ADVANCED',b'playContinuousPcm',b'XR_HUD_INPUT']
+              hits=set()
+              with zipfile.ZipFile(p) as z:
+                  for n in z.namelist():
+                      if re.fullmatch(r'classes\d*\.dex',n):
+                          b=z.read(n)
+                          result[n]=hashlib.sha256(b).hexdigest()
+                          for m in markers:
+                              if m in b: hits.add(m)
+              print(folder,'DEX',result,'MARKERS',sorted(hits),flush=True)
+              return result,hits
+          a,am=inspect('old')
+          b,bm=inspect('new')
+          print('DEX_CHANGED',a!=b)
+          assert a!=b, 'Published APK DEX is identical'
+          assert {b'XR_PCM_FIRST_WRITE_BEGIN',b'XR_PCM_HEAD_ADVANCED',b'playContinuousPcm'} <= bm, 'Missing production PCM changes'
+          assert b'XR_PCM_FIRST_WRITE_BEGIN' not in am
+          print('PUBLISHED_PRODUCTION_DEX_DIFF_PASS')
+          PY
