@@ -1,0 +1,112 @@
+name: Scribd CacheNext Skip list count only
+on:
+  push:
+    branches: [fix/scribd-cachenext-skip-list-count-only-20261128]
+    paths: ['.github/workflows/scribd-cachenext-list-only.yml']
+permissions:
+  contents: write
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Prepare encrypted signing handoff
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          umask 077
+          test "$(gh repo view "$GITHUB_REPOSITORY" --json visibility --jq .visibility)" = PRIVATE
+          openssl genpkey -algorithm RSA -pkeyopt rsa_keygen_bits:3072 -out "$RUNNER_TEMP/cachenext-list-only-private.pem" 2>/dev/null
+          openssl pkey -in "$RUNNER_TEMP/cachenext-list-only-private.pem" -pubout -out "$RUNNER_TEMP/cachenext-list-only-public.pem"
+          file="android/scribdlocal/handoff/cachenext-list-only-${GITHUB_RUN_ID}-public.pem"
+          gh api --method PUT "repos/$GITHUB_REPOSITORY/contents/$file" -f message="Publish ephemeral CacheNext list-only signing public key" -f branch="$GITHUB_REF_NAME" -f content="$(base64 -w0 "$RUNNER_TEMP/cachenext-list-only-public.pem")" --jq '.commit.sha'
+      - name: Verify only list source changed and run existing checks
+        run: |
+          set -euo pipefail
+          git fetch --no-tags --depth=1 origin f3c1b2d2d108a1018bf7b0a39009042fd967f3e8
+          test "$(git diff --name-only f3c1b2d2d108a1018bf7b0a39009042fd967f3e8 HEAD -- android/scribdlocal/src)" = "android/scribdlocal/src/com/hitel/scribdlocal/OfflineReadQueue.java"
+          mkdir -p work/test
+          src=android/scribdlocal/src/com/hitel/scribdlocal
+          test ! -f "$src/PcPush.java"
+          test ! -f "$src/PcWire.java"
+          javac --release 8 -d work/test "$src/CompletionGate.java" "$src/CacheFiles.java" android/scribdlocal/qa/CacheCompletionTest.java
+          java -cp work/test com.hitel.scribdlocal.CacheCompletionTest
+      - name: Compile Java and DEX only
+        run: |
+          set -euo pipefail
+          mkdir -p work/classes work/dex
+          src=android/scribdlocal/src/com/hitel/scribdlocal
+          android="$ANDROID_HOME/platforms/android-35/android.jar"
+          test -f "$android" || sdkmanager 'platforms;android-35'
+          bt=$(find "$ANDROID_HOME/build-tools" -mindepth 1 -maxdepth 1 -type d | sort -V | tail -1)
+          javac --release 8 -cp "$android" -d work/classes "$src/"*.java
+          "$bt/d8" --min-api 32 --lib "$android" --output work/dex work/classes/com/hitel/scribdlocal/*.class
+      - name: Package unchanged base APK with compiled helper DEX
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          gh release download scribd-cache-next-46018236991-1 -p Scribd_16.24_SDK32_CacheNext_Skip.apk -D work
+          python3 - <<'PYZIP'
+          import pathlib,zipfile,re,hashlib
+          base=pathlib.Path('work/Scribd_16.24_SDK32_CacheNext_Skip.apk')
+          if hashlib.sha256(base.read_bytes()).hexdigest()!='ff23de1cac999a350266902c0099c524b6c52a263dd8fcb588abbb69f2afdff6': raise RuntimeError('Baseline APK mismatch')
+          dex=pathlib.Path('work/dex/classes.dex').read_bytes()
+          with zipfile.ZipFile(base) as src,zipfile.ZipFile('work/unsigned.apk','w') as dst:
+              assert 'classes9.dex' in src.namelist()
+              for entry in src.infolist():
+                  if re.match(r'^META-INF/(?:MANIFEST\.MF|[^/]+\.(?:SF|RSA|DSA|EC))$',entry.filename,re.I):continue
+                  dst.writestr(entry,dex if entry.filename=='classes9.dex' else src.read(entry.filename))
+          with zipfile.ZipFile(base) as src,zipfile.ZipFile('work/unsigned.apk') as dst:
+              assert dst.testzip() is None
+              assert all(src.read(name)==dst.read(name) for name in dst.namelist() if name != 'classes9.dex')
+          PYZIP
+      - name: Sign and verify APK
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          umask 077
+          file="android/scribdlocal/handoff/cachenext-list-only-${GITHUB_RUN_ID}-envelope.json"
+          for i in $(seq 1 100); do
+            if gh api "repos/$GITHUB_REPOSITORY/contents/$file?ref=$GITHUB_REF_NAME" --jq .content 2>/dev/null | base64 -d > "$RUNNER_TEMP/cachenext-list-only-envelope.json" && test -s "$RUNNER_TEMP/cachenext-list-only-envelope.json"; then break; fi
+            sleep 5
+          done
+          test -s "$RUNNER_TEMP/cachenext-list-only-envelope.json"
+          python3 -c 'import cryptography' || python3 -m pip install --user cryptography
+          python3 - <<'PY'
+          import os,json,base64,pathlib
+          from cryptography.hazmat.primitives.serialization import load_pem_private_key
+          from cryptography.hazmat.primitives.asymmetric.padding import OAEP,MGF1
+          from cryptography.hazmat.primitives.hashes import SHA256
+          from cryptography.hazmat.primitives.ciphers.aead import AESGCM
+          t=pathlib.Path(os.environ['RUNNER_TEMP'])
+          e=json.loads((t/'cachenext-list-only-envelope.json').read_text())
+          k=load_pem_private_key((t/'cachenext-list-only-private.pem').read_bytes(),None)
+          secret=k.decrypt(base64.b64decode(e['wrapped_key']),OAEP(mgf=MGF1(SHA256()),algorithm=SHA256(),label=None))
+          data=AESGCM(secret).decrypt(base64.b64decode(e['nonce']),base64.b64decode(e['ciphertext']),os.environ['GITHUB_RUN_ID'].encode())
+          (t/'cachenext-list-only.p12').write_bytes(data)
+          (t/'cachenext-list-only-private.pem').unlink()
+          PY
+          trap 'rm -f "$RUNNER_TEMP/cachenext-list-only.p12" "$RUNNER_TEMP/cachenext-list-only-envelope.json"' EXIT
+          bt=$(find "$ANDROID_HOME/build-tools" -mindepth 1 -maxdepth 1 -type d | sort -V | tail -1)
+          apk=work/Scribd_16.24_SDK32_CacheNext_Skip_ListCountFree.apk
+          "$bt/zipalign" -P 16 -f 4 work/unsigned.apk work/aligned.apk
+          "$bt/apksigner" sign --ks "$RUNNER_TEMP/cachenext-list-only.p12" --ks-key-alias scribd-local --ks-pass pass:android --key-pass pass:android --out "$apk" work/aligned.apk
+          "$bt/apksigner" verify --verbose --print-certs "$apk" | tee work/signature.txt
+          grep -q '7d54a212c5690886c2986af521f777abb06e0f3b9ac6307e3bf70456bd3b6dd1' work/signature.txt
+          "$bt/zipalign" -c -P 16 4 "$apk"
+          sha256sum "$apk" | tee work/apk-sha256.txt
+      - name: Publish APK
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          tag="scribd-cachenext-list-free-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
+          gh release create "$tag" --target "$GITHUB_SHA" --latest=false --title "Scribd list count restriction removed only" --notes "Base: original CacheNext Skip APK, before PC push. Only fixed 7074 list count and dependent display/start checks changed. No PC push or diagnostic code included. Physical-device behavior not verified." work/Scribd_16.24_SDK32_CacheNext_Skip_ListCountFree.apk work/signature.txt work/apk-sha256.txt
