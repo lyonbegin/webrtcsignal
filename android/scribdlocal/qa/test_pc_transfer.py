@@ -9,6 +9,7 @@ import subprocess
 import tempfile
 import threading
 import unittest
+from unittest.mock import patch
 
 MODULE = Path(__file__).resolve().parents[1]
 spec = importlib.util.spec_from_file_location("receiver", MODULE / "pc_receiver.py")
@@ -138,6 +139,39 @@ class TransferTest(unittest.TestCase):
         finally:
             release.set()
             thread.join(5)
+
+
+    def test_11_large_pdf_real_log_size(self):
+        large = b"%PDF-" + b"x" * (16205859 - 5)
+        self.assertEqual(self.send(111, payload=large), b"\x01" + hashlib.sha256(large).digest())
+        self.assertEqual((self.dest / "111.pdf").stat().st_size, 16205859)
+
+    def test_12_transient_windows_file_lock(self):
+        calls = []
+        def operation():
+            calls.append(1)
+            if len(calls) < 3:
+                raise PermissionError("temporary file lock")
+            return "ok"
+        with patch.object(receiver.time, "sleep"):
+            self.assertEqual(receiver.retry_io(operation), "ok")
+        self.assertEqual(len(calls), 3)
+
+    def test_13_persistent_error_has_stage_log(self):
+        log = self.root / "receiver-test.log"
+        previous = receiver.LOG.handlers[:]
+        try:
+            receiver.configure_logging(log)
+            self.assertEqual(self.send(113, hash_override=b"\0" * 32), b"\0")
+            text = log.read_text(encoding="utf-8")
+            self.assertIn("CONNECT", text)
+            self.assertIn("RECEIVE_BEGIN", text)
+            self.assertIn("VERIFY_TEMP", text)
+            self.assertIn("SHA256 mismatch", text)
+        finally:
+            for handler in receiver.LOG.handlers:
+                handler.close()
+            receiver.LOG.handlers[:] = previous
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)

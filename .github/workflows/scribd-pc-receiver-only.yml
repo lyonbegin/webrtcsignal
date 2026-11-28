@@ -1,0 +1,75 @@
+name: Scribd PC receiver only
+on:
+  push:
+    branches: [fix/scribd-pc-receiver-only-20261128]
+    paths: ['.github/workflows/scribd-pc-receiver-only.yml', 'android/scribdlocal/pc_receiver.py', 'android/scribdlocal/qa/test_pc_transfer.py', 'android/scribdlocal/RECEIVER_FIX.md']
+permissions:
+  contents: write
+jobs:
+  test:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, windows-2025]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Test unchanged APK wire contract and PC receiver
+        shell: bash
+        env:
+          PC_TEST_CLASSES: ${{ github.workspace }}/work/tests
+        run: |
+          set -euo pipefail
+          mkdir -p work/tests
+          javac --release 8 -d work/tests android/scribdlocal/src/com/hitel/scribdlocal/PcWire.java android/scribdlocal/qa/PcWireProbe.java
+          python android/scribdlocal/qa/test_pc_transfer.py 2>&1 | tee work/receiver-tests.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: receiver-tests-${{ matrix.os }}
+          path: work/receiver-tests.txt
+  publish:
+    needs: test
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          path: test-results
+      - name: Package Python only and verify no Android changes
+        run: |
+          set -euo pipefail
+          git fetch --depth=1 origin 0adf2df1d94522f08c981c4d8b0dac16b2117d23
+          git diff --exit-code 0adf2df1d94522f08c981c4d8b0dac16b2117d23 HEAD -- android/scribdlocal/src
+          mkdir -p work
+          cp android/scribdlocal/pc_receiver.py work/pc_receiver.py
+          cp android/scribdlocal/RECEIVER_FIX.md work/RECEIVER_FIX.md
+          cp test-results/receiver-tests-windows-2025/receiver-tests.txt work/windows-tests.txt
+          cp test-results/receiver-tests-ubuntu-24.04/receiver-tests.txt work/linux-tests.txt
+          python3 - <<'PY'
+          from pathlib import Path
+          import zipfile
+          with zipfile.ZipFile('work/Scribd_PC_Receiver_Fix2.zip','w',zipfile.ZIP_DEFLATED) as z:
+              for name in ['pc_receiver.py','RECEIVER_FIX.md']:
+                  z.write(Path('work')/name,name)
+          PY
+          sha256sum work/pc_receiver.py work/Scribd_PC_Receiver_Fix2.zip > work/sha256.txt
+      - name: Publish receiver only and compare downloaded bytes
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          tag="scribd-pc-receiver-fix2-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
+          gh release create "$tag" --target "$GITHUB_SHA" --latest=false --title "Scribd PC receiver Fix2 — existing APK unchanged" --notes-file work/RECEIVER_FIX.md work/pc_receiver.py work/Scribd_PC_Receiver_Fix2.zip work/windows-tests.txt work/linux-tests.txt work/sha256.txt
+          mkdir work/recheck
+          gh release download "$tag" -p pc_receiver.py -p Scribd_PC_Receiver_Fix2.zip -D work/recheck
+          cmp work/pc_receiver.py work/recheck/pc_receiver.py
+          cmp work/Scribd_PC_Receiver_Fix2.zip work/recheck/Scribd_PC_Receiver_Fix2.zip
