@@ -1,0 +1,150 @@
+name: Gallery Supertonic HUD incremental and mixed-mode fixed signature
+on:
+  push:
+    branches: [build/gallery-supertonic-hud-na-20261129]
+    paths: ['.github/workflows/gallery-supertonic-hud-na.yml']
+  workflow_dispatch:
+permissions:
+  contents: write
+  actions: read
+jobs:
+  resign:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    env:
+      SOURCE_SHA: 18467b9d9fbe9d6eda9137e1c329e783182cae90
+      SIGNING_TAG: hitel-gallery-private-debug-signing-v1
+      BASELINE_TAG: hitel-gallery-supertonic-resigned-46166329864
+    steps:
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - name: Build exact patched Gallery and instrumentation
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          mkdir -p input dist evidence baseline
+          git init source
+          git -C source remote add origin https://github.com/lyonbegin/hitel-room.git
+          git -C source fetch --depth 1 origin "$SOURCE_SHA"
+          git -C source checkout --detach FETCH_HEAD
+          test "$(git -C source rev-parse HEAD)" = "$SOURCE_SHA"
+          git init upstream
+          git -C upstream remote add origin https://github.com/google-ai-edge/gallery.git
+          git -C upstream fetch --depth 1 origin 9cb31cf47c21b0ed76901ff589a52b509803edfa
+          git -C upstream checkout --detach FETCH_HEAD
+          for script in patch integrate_local_sdk integrate_mobile_actions_local integrate_global_asr manage_mlkit_sdk; do
+            python3 "source/gallery-xr-supertonic/$script.py" upstream
+          done
+          git -C upstream diff --check
+          git -C upstream add -N .
+          git -C upstream diff > evidence/source.patch
+          mkdir -p upstream/Android/src/app/libs
+          aar=upstream/Android/src/app/libs/sherpa-onnx-2.0.3.aar
+          curl -fL --retry 3 https://github.com/k2-fsa/sherpa-onnx/releases/download/v2.0.3/sherpa-onnx-2.0.3.aar -o "$aar"
+          echo "4c766e2e74c9d33d595338c21fe3b305c73ba45d47e96a235675c33142a2ec50  $aar" | sha256sum -c -
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-37.0" "build-tools;36.0.0"
+          (cd upstream/Android/src && ./gradlew :hitel-local-soda-sdk:assembleDebug :app:assembleDebug :app:assembleDebugAndroidTest --no-daemon --max-workers=2 --stacktrace) 2>&1 | tee evidence/build.txt
+          cp "$(find upstream/Android/src/app/build/outputs/apk/debug -name '*.apk' -print -quit)" input/HITEL_Gallery_Global_ASR.apk
+          cp "$(find upstream/Android/src/app/build/outputs/apk/androidTest -name '*.apk' -print -quit)" input/test.apk
+          cp source/gallery-xr-supertonic/device-test-mixed.sh verify-engine.sh
+          sed -i 's@dist/HITEL_Gallery_Global_ASR.apk@dist/HITEL_Gallery_Supertonic_Realtime.apk@g' verify-engine.sh
+          bash -n verify-engine.sh
+          gh release download "$BASELINE_TAG" --repo "$GITHUB_REPOSITORY" --pattern 'HITEL_Gallery_Supertonic_Realtime.apk' --pattern 'SHA256SUMS.txt' --dir baseline
+          (cd baseline && sha256sum -c SHA256SUMS.txt)
+          echo "$SOURCE_SHA" > evidence/source.sha
+      - name: Re-sign APK with original private signing key and verify unchanged payload
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          umask 077
+          test "$(gh repo view "$GITHUB_REPOSITORY" --json visibility --jq .visibility)" = PRIVATE
+          keydir=$(mktemp -d)
+          trap 'rm -rf "$keydir"' EXIT
+          gh release download "$SIGNING_TAG" --repo "$GITHUB_REPOSITORY" --pattern 'gallery-debug.keystore' --pattern 'gallery-cert.sha256' --dir "$keydir"
+          gh release download "$BASELINE_TAG" --repo "$GITHUB_REPOSITORY" --pattern 'signature.txt' --dir "$keydir"
+          expected=$(tr -d '[:space:]' < "$keydir/gallery-cert.sha256")
+          [[ "$expected" =~ ^[0-9a-f]{64}$ ]]
+          baseline=$(sed -n 's/^Signer #1 certificate SHA-256 digest: //p' "$keydir/signature.txt")
+          test "$expected" = "$baseline"
+          actual=$(keytool -exportcert -keystore "$keydir/gallery-debug.keystore" -storepass android -alias androiddebugkey 2>/dev/null | sha256sum | cut -d' ' -f1)
+          test "$actual" = "$expected"
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "build-tools;36.0.0"
+          signer="$ANDROID_HOME/build-tools/36.0.0/apksigner"
+          "$signer" sign --ks "$keydir/gallery-debug.keystore" --ks-key-alias androiddebugkey --ks-pass pass:android --key-pass pass:android --out dist/HITEL_Gallery_Supertonic_Realtime.apk input/HITEL_Gallery_Global_ASR.apk
+          "$signer" sign --ks "$keydir/gallery-debug.keystore" --ks-key-alias androiddebugkey --ks-pass pass:android --key-pass pass:android --out dist/HITEL_Gallery_Local_SODA_Test.apk input/test.apk
+          "$signer" verify --verbose --print-certs dist/HITEL_Gallery_Local_SODA_Test.apk > evidence/test-signature.txt
+          test "$(sed -n 's/^Signer #1 certificate SHA-256 digest: //p' evidence/test-signature.txt)" = "$expected"
+          "$signer" verify --verbose --print-certs baseline/HITEL_Gallery_Supertonic_Realtime.apk > evidence/baseline-signature.txt
+          test "$(sed -n 's/^Signer #1 certificate SHA-256 digest: //p' evidence/baseline-signature.txt)" = "$expected"
+          "$signer" verify --verbose --print-certs dist/HITEL_Gallery_Supertonic_Realtime.apk | tee evidence/signature.txt
+          actual=$(sed -n 's/^Signer #1 certificate SHA-256 digest: //p' evidence/signature.txt)
+          test "$actual" = "$expected"
+          python3 - <<'PY'
+          import hashlib,zipfile,pathlib
+          def payload(p):
+              with zipfile.ZipFile(p) as z:
+                  result={}
+                  for n in z.namelist():
+                      u=n.upper()
+                      if u.startswith('META-INF/') and (u.endswith(('.SF','.RSA','.DSA','.EC')) or u=='META-INF/MANIFEST.MF'):
+                          continue
+                      result[n]=hashlib.sha256(z.read(n)).hexdigest()
+                  return result
+          a=payload('input/HITEL_Gallery_Global_ASR.apk')
+          b=payload('dist/HITEL_Gallery_Supertonic_Realtime.apk')
+          assert a==b, 'APK payload changed'
+          pathlib.Path('evidence/payload-result.txt').write_text(f'UNCHANGED_APK_PAYLOAD_PASS entries={len(a)}\n')
+          print('UNCHANGED_APK_PAYLOAD_PASS',len(a))
+          PY
+          "$ANDROID_HOME/build-tools/36.0.0/aapt2" dump badging dist/HITEL_Gallery_Supertonic_Realtime.apk > evidence/badging.txt
+          grep -F "package: name='com.google.aiedge.gallery'" evidence/badging.txt
+          (cd dist && sha256sum HITEL_Gallery_Supertonic_Realtime.apk > SHA256SUMS.txt)
+      - name: Prepare proven emulator verification
+        run: |
+          test -c /dev/kvm
+          sudo chmod a+rw /dev/kvm
+          cat > upgrade-and-test.sh <<'SH'
+          #!/usr/bin/env bash
+          set -euo pipefail
+          pkg=com.google.aiedge.gallery
+          adb install -r baseline/HITEL_Gallery_Supertonic_Realtime.apk
+          adb shell run-as "$pkg" mkdir -p files/hitel-upgrade-probe
+          adb shell "run-as $pkg sh -c 'echo HITEL_MODEL_CACHE_SENTINEL > files/hitel-upgrade-probe/model-cache.bin'"
+          adb shell "run-as $pkg sha256sum files/hitel-upgrade-probe/model-cache.bin" | tr -d '\r' > evidence/cache-before.sha256
+          adb install -r dist/HITEL_Gallery_Supertonic_Realtime.apk
+          adb shell "run-as $pkg sha256sum files/hitel-upgrade-probe/model-cache.bin" | tr -d '\r' > evidence/cache-after.sha256
+          cmp evidence/cache-before.sha256 evidence/cache-after.sha256
+          echo FIXED_SIGNATURE_UPGRADE_DATA_PRESERVED | tee evidence/upgrade-result.txt
+          bash verify-engine.sh
+          SH
+          bash -n upgrade-and-test.sh
+      - name: Run actual emulator mixed-mode PCM and upgrade test
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 35
+          target: google_apis
+          arch: x86_64
+          profile: pixel_6
+          cores: 4
+          ram-size: 6144M
+          disk-size: 8G
+          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -no-boot-anim
+          emulator-boot-timeout: 600
+          script: bash upgrade-and-test.sh
+      - name: Publish verified fixed-signature APK
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          gh release create "hitel-gallery-supertonic-hud-na-$GITHUB_RUN_ID" dist/HITEL_Gallery_Supertonic_Realtime.apk dist/SHA256SUMS.txt evidence/signature.txt evidence/upgrade-result.txt evidence/result.txt evidence/source.sha evidence/ko-KR.wav evidence/en-US.wav evidence/na.wav evidence/incremental.wav evidence/logcat.txt --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "Gallery Supertonic HUD incremental NA only" --notes "Existing fixed signature and package; HUD snapshot input without reply-tag or length threshold; native mixed mode only. Emulator upgrade and native PCM tests. Full live LLM UI-to-speaker timing requires device verification." --prerelease
+          gh release view "hitel-gallery-supertonic-hud-na-$GITHUB_RUN_ID" --repo "$GITHUB_REPOSITORY" --json assets,url
+      - name: Preserve failed verification evidence
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: gallery-hud-na-failure
+          path: evidence/
