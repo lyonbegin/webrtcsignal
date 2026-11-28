@@ -45,7 +45,6 @@ final class OfflineReadQueue {
     String id = cursor < ids.length ? ids[cursor] : "-";
     LocalPdfs.log("QUEUE_STALL doc="+id+" cursor="+cursor+" "+gate.describe());
     gate.cancel();
-    MAIN.removeCallbacks(timeout);
     running=false; inFlight=false; awaitingHost=false;
     status="Reader 응답 없음 · 현재 순번 유지 · 다시 시작 가능";
   };
