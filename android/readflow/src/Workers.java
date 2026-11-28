@@ -226,7 +226,8 @@ public final class Workers {
                 pc.push(folder, id);
                 pc.record(id);
             } catch (Exception e) {
-                throw new IOException("PC_TRANSFER_FAILED: " + OriginalApi.reason(e), e);
+                log("PC_TRANSFER_FAILED", id, OriginalApi.reason(e));
+                throw new IOException("PC_TRANSFER_FAILED", e);
             }
             // A durable local record exists only after the PC verified the bytes.
             // Leave the numeric directory for compatibility with the previous APK.
