@@ -25,7 +25,7 @@ jobs:
           openssl genpkey -algorithm RSA -pkeyopt rsa_keygen_bits:3072 -out "$RUNNER_TEMP/reader-stall-private.pem" 2>/dev/null
           openssl pkey -in "$RUNNER_TEMP/reader-stall-private.pem" -pubout -out "$RUNNER_TEMP/reader-stall-public.pem"
           file="android/scribdlocal/handoff/reader-stall-${GITHUB_RUN_ID}-public.pem"
-          gh api --method PUT "repos/$GITHUB_REPOSITORY/contents/$file" -f message="Publish ephemeral PC push signing public key" -f branch="$GITHUB_REF_NAME" -f content="$(base64 -w0 "$RUNNER_TEMP/reader-stall-public.pem")" --jq '.commit.sha'
+          gh api --method PUT "repos/$GITHUB_REPOSITORY/contents/$file" -f message="Publish ephemeral reader stall signing public key" -f branch="$GITHUB_REF_NAME" -f content="$(base64 -w0 "$RUNNER_TEMP/reader-stall-public.pem")" --jq '.commit.sha'
       - name: Run cache and callback unit checks
         run: |
           set -euo pipefail
