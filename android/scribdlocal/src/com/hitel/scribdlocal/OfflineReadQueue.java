@@ -40,7 +40,14 @@ final class OfflineReadQueue {
   private static WeakReference<Activity> completedReader = new WeakReference<>(null);
   private static final Runnable timeout = () -> {
     if (!inFlight) return;
-    skipCurrent("timeout");
+    // A silent reader timeout is not proof that a document is unavailable.
+    // Stop without changing the persisted cursor; explicit errors still use skipCurrent.
+    String id = cursor < ids.length ? ids[cursor] : "-";
+    LocalPdfs.log("QUEUE_STALL doc="+id+" cursor="+cursor+" "+gate.describe());
+    gate.cancel();
+    MAIN.removeCallbacks(timeout);
+    running=false; inFlight=false; awaitingHost=false;
+    status="Reader 응답 없음 · 현재 순번 유지 · 다시 시작 가능";
   };
 
   static void init(Context app) {
@@ -127,7 +134,7 @@ final class OfflineReadQueue {
 
   static void onLoaded(int docId, Activity reader) {
     MAIN.post(() -> {
-      if(!current(docId))return;
+      if(!current(docId)){LocalPdfs.log("QUEUE_READER_IGNORED doc="+docId+" cursor="+cursor+" inFlight="+inFlight);return;}
       completedReader=new WeakReference<>(reader);
       gate.reader(docId,gate.generation());
       LocalPdfs.log("QUEUE_READER_READY doc="+docId);
@@ -140,7 +147,7 @@ final class OfflineReadQueue {
 
   static void onCacheCompleted(int docId) {
     MAIN.post(() -> {
-      if(!current(docId))return;
+      if(!current(docId)){LocalPdfs.log("QUEUE_WORKER_IGNORED doc="+docId+" cursor="+cursor+" inFlight="+inFlight);return;}
       LocalPdfs.log("QUEUE_WORKER_COMPLETE doc="+docId);
       checkCache(docId,"worker-success");
     });
