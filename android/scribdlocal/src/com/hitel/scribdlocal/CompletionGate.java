@@ -23,6 +23,7 @@ final class CompletionGate {
     loaded=true; return true;
   }
   boolean ready() { return active && cached && loaded; }
+  String describe() { return "active="+active+" cached="+cached+" loaded="+loaded+" generation="+generation; }
   void finish() { active=false; }
   void cancel() { active=false; generation++; }
 }
