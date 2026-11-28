@@ -91,7 +91,105 @@ jobs:
           javac --release 8 -cp "$android" -d work/classes android/scribdlocal/src/com/hitel/scribdlocal/*.java
           "$bt/d8" --min-api 29 --lib "$android" --output work/dex work/classes/com/hitel/scribdlocal/*.class
           python3 -c "from pathlib import Path; b=Path('work/dex/classes.dex').read_bytes(); assert b[:8] in (b'dex\\n035\\0',b'dex\\n037\\0',b'dex\\n038\\0',b'dex\\n039\\0'); print('API29_HELPER_COMPILED',b[:8])"
-      - uses: actions/upload-artifact@v4
-        with:
-          name: note9-api29-helper-compile-test
-          path: work/dex/classes.dex
+      - name: Validate independent normal and debug APK variants
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          test "$(gh repo view "$GITHUB_REPOSITORY" --json visibility --jq .visibility)" = PRIVATE
+          gh release download scribd-cachenext-api29-46138627669-1 --repo "$GITHUB_REPOSITORY" -p Scribd_16.24_Android10_CacheNext_Skip_ListCountFree_Fix.apk -D work
+          echo 'c5bc3bcf8a88b9d3cd6eb054f1da674d119415ef5cc590471ee7419e9bd65d78  work/Scribd_16.24_Android10_CacheNext_Skip_ListCountFree_Fix.apk' | sha256sum -c
+          sdk="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
+          bt=$(find "$sdk/build-tools" -mindepth 1 -maxdepth 1 -type d | sort -V | tail -1)
+          python3 - <<'PY'
+          import struct as S,zipfile,re,pathlib
+          U=lambda b,o:S.unpack_from('<I',b,o)[0]
+          H=lambda b,o:S.unpack_from('<H',b,o)[0]
+          P=lambda b,o,v:S.pack_into('<I',b,o,v)
+          Q=lambda b,o,v:S.pack_into('<H',b,o,v)
+          def patch(data):
+              chunks=[];off=H(data,2)
+              while off<len(data):
+                  size=U(data,off+4);assert size>=8
+                  chunks.append(bytearray(data[off:off+size]));off+=size
+              assert off==len(data)
+              pool=next(c for c in chunks if H(c,0)==1)
+              rm=next(c for c in chunks if H(c,0)==0x180)
+              hs=H(pool,2);cnt,styles,flags,ss,st=S.unpack_from('<5I',pool,8)
+              offsets=[U(pool,hs+4*i) for i in range(cnt)]
+              def readstr(i):
+                  if i==0xffffffff:return None
+                  j=ss+offsets[i]
+                  if flags&0x100:
+                      def length(j):
+                          v=pool[j];return (((v&127)<<8)|pool[j+1],j+2) if v&128 else (v,j+1)
+                      _,j=length(j);n,j=length(j);return bytes(pool[j:j+n]).decode('utf-8')
+                  n=H(pool,j);j+=2
+                  if n&0x8000:n=((n&0x7fff)<<16)|H(pool,j);j+=2
+                  return bytes(pool[j:j+2*n]).decode('utf-16le')
+              names=[readstr(i) for i in range(cnt)]
+              app=[c for c in chunks if H(c,0)==0x102 and readstr(U(c,20))=='application']
+              assert len(app)==1
+              node=app[0];start=16+H(node,24);asz=H(node,26);num=H(node,28)
+              assert asz==20
+              ns=names.index('http://schemas.android.com/apk/res/android')
+              ids=[U(rm,i) for i in range(H(rm,2),len(rm),4)]
+              target=0x0101000f
+              existing=[i for i in range(num) if names[U(node,start+i*asz+4)]=='debuggable' and U(node,start+i*asz)==ns]
+              assert len(existing)<=1
+              if existing:
+                  pos=start+existing[0]*asz
+                  P(node,pos+8,0xffffffff);S.pack_into('<HBBI',node,pos+12,8,0,0x12,0xffffffff)
+              else:
+                  candidates=[i for i,n in enumerate(names) if n=='debuggable' and i<len(ids) and ids[i]==target]
+                  if candidates:idx=candidates[0]
+                  else:
+                      idx=cnt
+                      end=st or len(pool)
+                      raw=bytes(pool[ss:end])
+                      entry=b'\x0a\x0adebuggable\0' if flags&0x100 else S.pack('<H',10)+'debuggable'.encode('utf-16le')+b'\0\0'
+                      raw2=raw+entry;raw2+=b'\0'*(-len(raw2)%4)
+                      table=bytes(pool[hs:hs+cnt*4])+S.pack('<I',len(raw))+bytes(pool[hs+cnt*4:ss])
+                      new=bytearray(bytes(pool[:hs])+table+raw2+(bytes(pool[st:]) if st else b''))
+                      P(new,4,len(new));P(new,8,cnt+1);P(new,16,flags&~1);P(new,20,ss+4)
+                      if st:P(new,24,ss+4+len(raw2))
+                      chunks[chunks.index(pool)]=new
+                      ids=ids+[0]*max(0,idx+1-len(ids));ids[idx]=target
+                      rm2=bytearray(bytes(rm[:H(rm,2)])+S.pack('<'+'I'*len(ids),*ids));P(rm2,4,len(rm2));chunks[chunks.index(rm)]=rm2
+                  at=num
+                  for i in range(num):
+                      ix=U(node,start+i*asz+4);rid=ids[ix] if ix<len(ids) else 0
+                      if rid>target:at=i;break
+                  attr=S.pack('<IIIHBBI',ns,idx,0xffffffff,8,0,0x12,0xffffffff)
+                  node[start+at*asz:start+at*asz]=attr
+                  P(node,4,len(node));Q(node,28,num+1)
+                  for o in (30,32,34):
+                      v=H(node,o)
+                      if v>at:Q(node,o,v+1)
+              header=bytearray(data[:H(data,2)])
+              out=header+b''.join(chunks);P(out,4,len(out));return out
+          base=pathlib.Path('work/Scribd_16.24_Android10_CacheNext_Skip_ListCountFree_Fix.apk')
+          dex=pathlib.Path('work/dex/classes.dex').read_bytes()
+          for debug in (False,True):
+              dest=pathlib.Path('work/unsigned-debug.apk' if debug else 'work/unsigned-normal.apk')
+              with zipfile.ZipFile(base) as src,zipfile.ZipFile(dest,'w') as dst:
+                  for entry in src.infolist():
+                      n=entry.filename
+                      if re.match(r'^META-INF/(?:MANIFEST\.MF|[^/]+\.(?:SF|RSA|DSA|EC)),n,re.I):continue
+                      b=src.read(entry)
+                      dst.writestr(entry, dex if n=='classes9.dex' else patch(b) if debug and n=='AndroidManifest.xml' else b)
+              with zipfile.ZipFile(base) as src,zipfile.ZipFile(dest) as dst:
+                  assert dst.testzip() is None
+                  changed={n for n in dst.namelist() if src.read(n)!=dst.read(n)}
+                  assert changed==({'classes9.dex','AndroidManifest.xml'} if debug else {'classes9.dex'}),changed
+                  print('APK_VARIANT',dest,'CHANGED',sorted(changed))
+          PY
+          for apk in work/unsigned-normal.apk work/unsigned-debug.apk; do
+            "$bt/aapt" dump badging "$apk" > "$apk.badging"
+            grep -F "sdkVersion:'29'" "$apk.badging"
+            grep -F "package: name='com.scribd.app.reader0.docs'" "$apk.badging"
+          done
+          grep -F 'application-debuggable' work/unsigned-debug.apk.badging
+          ! grep -F 'application-debuggable' work/unsigned-normal.apk.badging
+          echo 'API29_NORMAL_AND_DEBUG_MANIFEST_VERIFIED'
