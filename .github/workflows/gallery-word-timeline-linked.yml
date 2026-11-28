@@ -12,7 +12,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     env:
-      SOURCE_SHA: 847088df7b5e36b02c136a21589c984c15041930
+      SOURCE_SHA: 831c6ddf66eaaa559ef7f64534d62604e4b7af76
       SIGNING_TAG: hitel-gallery-private-debug-signing-v1
       BASELINE_TAG: hitel-gallery-supertonic-hud-na-46173438124
     steps:
@@ -153,8 +153,8 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          mv dist/HITEL_Gallery_Supertonic_Realtime.apk dist/HITEL_Gallery_Lite_LinkedTimeline_847088d.apk
-          (cd dist && sha256sum HITEL_Gallery_Lite_LinkedTimeline_847088d.apk > SHA256SUMS.txt)
+          mv dist/HITEL_Gallery_Supertonic_Realtime.apk dist/HITEL_Gallery_Lite_LinkedTimeline_831c6dd.apk
+          (cd dist && sha256sum HITEL_Gallery_Lite_LinkedTimeline_831c6dd.apk > SHA256SUMS.txt)
           printf '%s\n' 'COMPILED_SIGNED_DEX_VERIFIED; EMULATOR_SKIPPED_BY_USER; REAL_DEVICE_UNTESTED' > evidence/result.txt
-          gh release create "hitel-gallery-word-timeline-linked-$GITHUB_RUN_ID" dist/HITEL_Gallery_Lite_LinkedTimeline_847088d.apk dist/SHA256SUMS.txt evidence/signature.txt evidence/result.txt evidence/source.sha evidence/gallery-lite-prune-report.json evidence/lite-size-report.json evidence/production-dex-markers.json evidence/source.patch --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "Gallery Lite linked word and PCM hardware timeline 847088d" --notes "User requested no emulator test. Based on d6a1852 source-only branch, restores Lite tasks pruning and per-word trace IDs through direct FIFO and AudioTrack frame mapping. Native model and word dispatch unchanged. No emulator; physical speaker output still requires real-device testing." --prerelease
+          gh release create "hitel-gallery-word-timeline-linked-$GITHUB_RUN_ID" dist/HITEL_Gallery_Lite_LinkedTimeline_831c6dd.apk dist/SHA256SUMS.txt evidence/signature.txt evidence/result.txt evidence/source.sha evidence/gallery-lite-prune-report.json evidence/lite-size-report.json evidence/production-dex-markers.json evidence/source.patch --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "Gallery Lite linked word and PCM hardware timeline 831c6dd" --notes "User requested no emulator test. Based on d6a1852 source-only branch, restores Lite tasks pruning and per-word trace IDs through direct FIFO and AudioTrack frame mapping. Native model and word dispatch unchanged. No emulator; physical speaker output still requires real-device testing." --prerelease
           gh release view "hitel-gallery-word-timeline-linked-$GITHUB_RUN_ID" --repo "$GITHUB_REPOSITORY" --json assets,url
