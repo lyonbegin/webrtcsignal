@@ -1,0 +1,263 @@
+name: HITEL Gallery Supertonic Realtime fixed-signing upgrade
+on:
+  push:
+    branches: [build/gallery-supertonic-realtime-fixed-signing-20261129]
+    paths: ['.github/workflows/hitel-gallery-supertonic-realtime-fixed.yml']
+  workflow_dispatch:
+permissions:
+  contents: write
+concurrency:
+  group: hitel-gallery-supertonic-realtime-fixed
+  cancel-in-progress: false
+jobs:
+  build-test:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 65
+    env:
+      SOURCE_SHA: 4da0a205e6d65ef1cc9f87d2e4d51a62e3f3ec72
+      BASELINE_TAG: hitel-gallery-pocket-external-ko-46149756428
+      SIGNING_TAG: hitel-gallery-private-debug-signing-v1
+    steps:
+      - uses: actions/checkout@v4
+      - name: Reserve runner disk space before model conversion and Gradle
+        run: |
+          df -h
+          sudo rm -rf /usr/share/dotnet /opt/ghc /usr/local/share/boost /usr/local/lib/android/sdk/ndk /usr/local/lib/android/sdk/cmake
+          df -h
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Restore persistent test signing key from private release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          umask 077
+          test "$(gh repo view "$GITHUB_REPOSITORY" --json visibility --jq .visibility)" = PRIVATE
+          mkdir -p "$HOME/.android" evidence
+          keydir=$(mktemp -d)
+          trap 'rm -rf "$keydir"' EXIT
+          gh release view "$SIGNING_TAG" --repo "$GITHUB_REPOSITORY" >/dev/null
+          echo "RESTORING_EXISTING_GALLERY_TEST_KEY"
+          gh release download "$SIGNING_TAG" --repo "$GITHUB_REPOSITORY" --pattern 'gallery-debug.keystore' --pattern 'gallery-cert.sha256' --dir "$keydir"
+          expected=$(tr -d '[:space:]' < "$keydir/gallery-cert.sha256")
+          [[ "$expected" =~ ^[0-9a-f]{64}$ ]]
+          actual=$(keytool -exportcert -keystore "$keydir/gallery-debug.keystore" -storepass android -alias androiddebugkey 2>/dev/null | sha256sum | cut -d' ' -f1)
+          test "$actual" = "$expected"
+          cp "$keydir/gallery-debug.keystore" "$HOME/.android/debug.keystore"
+          chmod 600 "$HOME/.android/debug.keystore"
+          echo "HITEL_GALLERY_EXPECTED_SHA256=$expected" >> "$GITHUB_ENV"
+          echo "$expected" > evidence/fixed-signer.sha256
+          echo "FIXED_GALLERY_SIGNER_SHA256=$expected"
+      - name: Fetch exact public source and upstream
+        run: |
+          set -euo pipefail
+          mkdir -p evidence dist inputs
+          git init source
+          git -C source remote add origin https://github.com/lyonbegin/hitel-room.git
+          git -C source fetch --depth 1 origin "$SOURCE_SHA"
+          git -C source checkout --detach FETCH_HEAD
+          test "$(git -C source rev-parse HEAD)" = "$SOURCE_SHA"
+          git init upstream
+          git -C upstream remote add origin https://github.com/google-ai-edge/gallery.git
+          git -C upstream fetch --depth 1 origin 9cb31cf47c21b0ed76901ff589a52b509803edfa
+          git -C upstream checkout --detach FETCH_HEAD
+          for script in patch integrate_local_sdk integrate_mobile_actions_local integrate_global_asr integrate_pocket_original_eight manage_mlkit_sdk; do
+            python3 "source/gallery-xr-supertonic/$script.py" upstream
+          done
+          testdir=upstream/Android/src/app/src/androidTest/java/com/google/ai/edge/gallery/services/tts
+          mkdir -p "$testdir"
+          cp source/gallery-xr-supertonic/PocketOriginalEightGalleryIntegrationTest.kt "$testdir/"
+          git -C upstream add -N .
+          git -C upstream diff --check
+          git -C upstream diff --stat > evidence/patch-stat.txt
+      - name: Reuse verified previous Korean model pack and upgrade baseline
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          mkdir -p baseline dist inputs upstream/Android/src/app/src/main/assets/hitel
+          gh release download "$BASELINE_TAG" --repo "$GITHUB_REPOSITORY" --pattern 'HITEL_Gallery_Pocket_External_KO.apk' --pattern 'PocketTTS_Korean_100M.zip' --pattern 'MODEL_SHA256SUMS.txt' --pattern 'SHA256SUMS.txt' --pattern 'pocket-eight.json' --dir baseline
+          (cd baseline && sha256sum -c SHA256SUMS.txt && sha256sum -c MODEL_SHA256SUMS.txt)
+          cp baseline/PocketTTS_Korean_100M.zip baseline/MODEL_SHA256SUMS.txt dist/
+          cp baseline/pocket-eight.json evidence/
+          cp baseline/pocket-eight.json upstream/Android/src/app/src/main/assets/hitel/
+          python -m pip install 'huggingface_hub==2.5.0' keystone-engine pyelftools
+          python - <<'PY'
+          from huggingface_hub import hf_hub_download
+          hf_hub_download('litert-community/pocket-tts','pocket_tts_int8.litertlm',revision='bca93d6756489f9403f94d66826cfa65f80023a1',local_dir='inputs')
+          PY
+          cp source/gallery-xr-supertonic/device-test-mixed.sh supertonic-test.sh
+          sed -i 's@dist/HITEL_Gallery_Global_ASR.apk@dist/HITEL_Gallery_Supertonic_Realtime.apk@g; s@dist/HITEL_Gallery_Local_SODA_Test.apk@dist/gallery-instrumentation.apk@g; s@evidence/@evidence/supertonic/@g' supertonic-test.sh
+          bash -n supertonic-test.sh
+      - name: Android dependencies
+        run: |
+          set -euo pipefail
+          mkdir -p upstream/Android/src/app/libs
+          aar=upstream/Android/src/app/libs/sherpa-onnx-2.0.3.aar
+          curl -fL --retry 3 https://github.com/k2-fsa/sherpa-onnx/releases/download/v2.0.3/sherpa-onnx-2.0.3.aar -o "$aar"
+          echo "4c766e2e74c9d33d595338c21fe3b305c73ba45d47e96a235675c33142a2ec50  $aar" | sha256sum -c -
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-37.0" "build-tools;36.0.0"
+          curl -fL --retry 3 https://dl.google.com/dl/android/maven2/com/google/mediapipe/tasks-audio/1.2.0/tasks-audio-1.2.0.aar -o inputs/tasks-audio.aar
+          python source/gallery-xr-supertonic/patch_pocket_native_korean_registration.py inputs/tasks-audio.aar upstream/Android/src/app/libs/tasks-audio-1.2.0-ko.aar
+      - name: Compile with persistent signing key
+        working-directory: upstream/Android/src
+        run: |
+          set -euo pipefail
+          ./gradlew :app:assembleDebug :app:assembleDebugAndroidTest --no-daemon --max-workers=2 --stacktrace 2>&1 | tee ../../../evidence/build.txt
+          cp "$(find app/build/outputs/apk/debug -name '*.apk' -print -quit)" ../../../dist/HITEL_Gallery_Supertonic_Realtime.apk
+          cp "$(find app/build/outputs/apk/androidTest -name '*.apk' -print -quit)" ../../../dist/gallery-instrumentation.apk
+      - name: Explicitly re-sign both APKs with persistent key
+        run: |
+          set -euo pipefail
+          signer="$ANDROID_HOME/build-tools/36.0.0/apksigner"
+          key="$HOME/.android/debug.keystore"
+          actual=$(keytool -exportcert -keystore "$key" -storepass android -alias androiddebugkey | sha256sum | cut -d' ' -f1)
+          test "$actual" = "$HITEL_GALLERY_EXPECTED_SHA256"
+          for apk in dist/HITEL_Gallery_Supertonic_Realtime.apk dist/gallery-instrumentation.apk; do
+            "$signer" sign --ks "$key" --ks-key-alias androiddebugkey --ks-pass pass:android --key-pass pass:android --out "$apk.fixed" "$apk"
+            "$signer" verify --verbose --print-certs "$apk.fixed" | tee "$apk.signer.txt"
+            actual=$(sed -n 's/^Signer #1 certificate SHA-256 digest: //p' "$apk.signer.txt")
+            test "$actual" = "$HITEL_GALLERY_EXPECTED_SHA256"
+            mv "$apk.fixed" "$apk"
+          done
+      - name: Verify APK signer and packaged Korean model
+        run: |
+          set -euo pipefail
+          apk=dist/HITEL_Gallery_Supertonic_Realtime.apk
+          "$ANDROID_HOME/build-tools/36.0.0/apksigner" verify --verbose --print-certs "$apk" | tee evidence/signature.txt
+          actual=$(sed -n 's/^Signer #1 certificate SHA-256 digest: //p' evidence/signature.txt)
+          test "$actual" = "$HITEL_GALLERY_EXPECTED_SHA256"
+          "$ANDROID_HOME/build-tools/36.0.0/apksigner" verify --verbose --print-certs baseline/HITEL_Gallery_Pocket_External_KO.apk | tee evidence/baseline-signature.txt
+          baselinecert=$(sed -n 's/^Signer #1 certificate SHA-256 digest: //p' evidence/baseline-signature.txt)
+          test "$actual" = "$baselinecert"
+          "$ANDROID_HOME/build-tools/36.0.0/aapt2" dump badging "$apk" > evidence/badging.txt
+          grep -F "package: name='com.google.aiedge.gallery'" evidence/badging.txt
+          unzip -p "$apk" assets/hitel/pocket-eight.json > evidence/apk-model.json
+          cmp evidence/apk-model.json evidence/pocket-eight.json
+          unzip -Z1 "$apk" > evidence/apk-entries.txt
+          if grep -E 'assets/hitel/pocket-(eight-(header|tail)\.bin|tts_ko_int8\.litertlm)' evidence/apk-entries.txt; then
+            echo "ERROR: model payload embedded in APK"; exit 1
+          fi
+          echo "NO_KOREAN_MODEL_PAYLOAD_IN_APK"
+          (cd dist && sha256sum -c MODEL_SHA256SUMS.txt)
+          (cd dist && sha256sum HITEL_Gallery_Supertonic_Realtime.apk > SHA256SUMS.txt)
+      - name: Free generated build and model conversion workspace before emulator
+        run: |
+          set -euo pipefail
+          df -h
+          # Only ephemeral CI files and unused hosted-runner toolchains.
+          rm -rf upstream source litert inputs/voices inputs/weights inputs/model.safetensors inputs/pocket_tts_fr_int8.litertlm inputs/test-raw.wav inputs/test-voice.wav
+          rm -rf "$HOME/.cache/huggingface" "$HOME/.cache/pip" "$HOME/.gradle/caches" "$HOME/.gradle/wrapper"
+          python -m pip uninstall -y torch torchaudio pocket-tts || true
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android/sdk/ndk /usr/local/lib/android/sdk/cmake /opt/ghc /usr/local/share/boost
+          df -h
+          test "$(df -B1 --output=avail . | tail -1 | tr -d ' ')" -gt 15000000000
+      - name: KVM
+        run: sudo chmod a+rw /dev/kvm
+      - name: Create single-shell ARM64 Gallery test
+        run: |
+          cat > run-gallery-test.sh <<'SH'
+          set -euo pipefail
+          pkg=com.google.aiedge.gallery
+          adb shell getprop ro.product.cpu.abilist | tee evidence/abilist.txt
+          adb shell getprop ro.dalvik.vm.native.bridge | tee evidence/native-bridge.txt
+          grep -F arm64-v8a evidence/abilist.txt
+          grep -F libndk_translation.so evidence/native-bridge.txt
+          adb install --abi arm64-v8a -r baseline/HITEL_Gallery_Pocket_External_KO.apk
+          adb shell run-as "$pkg" mkdir -p files/hitel-upgrade-probe
+          adb shell "run-as $pkg sh -c 'echo HITEL_UPGRADE_MODEL_CACHE_SENTINEL > files/hitel-upgrade-probe/model-cache.bin'"
+          adb shell "run-as $pkg sha256sum files/hitel-upgrade-probe/model-cache.bin" | tr -d '\r' > evidence/cache-before.sha256
+          adb install --abi arm64-v8a -r dist/HITEL_Gallery_Supertonic_Realtime.apk
+          adb shell "run-as $pkg sha256sum files/hitel-upgrade-probe/model-cache.bin" | tr -d '\r' > evidence/cache-after.sha256
+          cmp evidence/cache-before.sha256 evidence/cache-after.sha256
+          echo FIXED_SIGNATURE_UPGRADE_DATA_PRESERVED | tee evidence/upgrade-result.txt
+          adb install -r -t dist/gallery-instrumentation.apk
+          adb shell dumpsys package "$pkg" | grep -F primaryCpuAbi=arm64-v8a
+          adb shell run-as "$pkg" mkdir -p files/pocketprobe/baseline
+          adb push inputs/pocket_tts_int8.litertlm /data/local/tmp/pocket-probe.litertlm
+          adb shell "run-as $pkg cp /data/local/tmp/pocket-probe.litertlm files/pocketprobe/baseline/pocket_tts_int8.litertlm"
+          adb shell rm /data/local/tmp/pocket-probe.litertlm
+          adb push dist/PocketTTS_Korean_100M.zip /data/local/tmp/PocketTTS_Korean_100M.zip
+          adb shell "run-as $pkg cp /data/local/tmp/PocketTTS_Korean_100M.zip files/pocketprobe/PocketTTS_Korean_100M.zip"
+          adb shell rm /data/local/tmp/PocketTTS_Korean_100M.zip
+          adb logcat -c
+          adb shell am instrument -w -r -e class com.google.ai.edge.gallery.services.tts.PocketOriginalEightGalleryIntegrationTest "$pkg.test/androidx.test.runner.AndroidJUnitRunner" | tee evidence/instrumentation.txt
+          adb logcat -d > evidence/logcat.txt
+          grep -E 'EXTERNAL_KOREAN_PACK_IMPORT_PASS|GALLERY_EIGHT_TIMING|ORIGINAL_7_PAYLOAD_PRESERVED_KO_APPENDED|GALLERY_POCKET_PCM_PASS' evidence/logcat.txt | tee evidence/timing.txt
+          grep -F 'OK (1 test)' evidence/instrumentation.txt
+          grep -F EXTERNAL_KOREAN_PACK_IMPORT_PASS evidence/timing.txt
+          test "$(grep -c GALLERY_EIGHT_TIMING evidence/timing.txt)" -eq 6
+          test "$(grep -c ORIGINAL_7_PAYLOAD_PRESERVED_KO_APPENDED evidence/timing.txt)" -eq 1
+          for i in 0 1 2 3 4 5; do
+            adb exec-out run-as "$pkg" cat "files/pocketprobe/gallery-$i.pcm" > "evidence/eight-$i.pcm"
+          done
+          SH
+          chmod +x run-gallery-test.sh
+      - name: Verify original Gallery single engine in ARM64 translation environment
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 35
+          target: google_apis
+          arch: x86_64
+          profile: pixel_6
+          cores: 4
+          ram-size: 6144M
+          disk-size: 8G
+          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim
+          emulator-boot-timeout: 600
+          script: bash ./run-gallery-test.sh
+      - name: Verify Supertonic native incremental PCM on the proven x86_64 emulator
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 35
+          target: google_apis
+          arch: x86_64
+          profile: pixel_6
+          cores: 4
+          ram-size: 6144M
+          disk-size: 8G
+          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -no-boot-anim
+          emulator-boot-timeout: 600
+          script: mkdir -p evidence/supertonic && bash supertonic-test.sh
+      - name: Independent multilingual speech recognition gate
+        run: |
+          set -euo pipefail
+          python -m pip install faster-whisper
+          python - <<'PY'
+          from faster_whisper import WhisperModel
+          import wave,pathlib,json
+          model=WhisperModel('small',device='cpu',compute_type='int8',cpu_threads=4)
+          languages=['en','fr','en','ko','en','ko']
+          expected=['Hello world.','Bonjour tout le monde.','Hello world.','안녕하세요. 한국어 음성 합성 시험입니다.','Hello world.','안녕하세요. 한국어 음성 합성 시험입니다.']
+          norm=lambda s: ''.join(c.lower() for c in s if c.isalnum())
+          report=[]
+          for i,lang in enumerate(languages):
+              with wave.open(f'evidence/eight-{i}.wav','wb') as f:
+                  f.setnchannels(1);f.setsampwidth(2);f.setframerate(24000);f.writeframes(pathlib.Path(f'evidence/eight-{i}.pcm').read_bytes())
+              segs,_=model.transcribe(f'evidence/eight-{i}.wav',language=lang,beam_size=5,condition_on_previous_text=False,vad_filter=False,temperature=0)
+              text=''.join(x.text for x in segs).strip()
+              print('GALLERY_EIGHT_ASR',i,lang,text)
+              assert norm(text)==norm(expected[i]),(i,text)
+              report.append({'index':i,'lang':lang,'expected':expected[i],'transcript':text})
+          pathlib.Path('evidence/asr.json').write_text(json.dumps(report,ensure_ascii=False))
+          PY
+      - name: Publish verified fixed-signing Supertonic APK
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          test "$(gh repo view "$GITHUB_REPOSITORY" --json visibility --jq .visibility)" = PRIVATE
+          gh release create "hitel-gallery-supertonic-realtime-$GITHUB_RUN_ID" dist/HITEL_Gallery_Supertonic_Realtime.apk dist/SHA256SUMS.txt evidence/signature.txt evidence/upgrade-result.txt evidence/cache-before.sha256 evidence/cache-after.sha256 evidence/supertonic/result.txt evidence/supertonic/ko-KR.wav evidence/supertonic/en-US.wav evidence/supertonic/na.wav evidence/supertonic/incremental.wav --target "$GITHUB_SHA" --title "HITEL Gallery Supertonic Realtime - existing signing identity" --notes "Existing package and signing certificate preserved. In-place upgrade from previous Pocket Gallery release tested with a model-cache sentinel. Original Pocket model payload remains external and unchanged. Supertonic native incremental PCM tested; full XR LLM-to-speaker not tested." --prerelease
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: gallery-supertonic-fixed-evidence
+          path: evidence/
+      - name: Clean temporary signing material
+        if: always()
+        run: rm -f "$HOME/.android/debug.keystore"
