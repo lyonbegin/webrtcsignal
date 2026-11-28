@@ -133,6 +133,20 @@ jobs:
           ./gradlew :app:assembleDebug :app:assembleDebugAndroidTest --no-daemon --max-workers=2 --stacktrace 2>&1 | tee ../../../evidence/build.txt
           cp "$(find app/build/outputs/apk/debug -name '*.apk' -print -quit)" ../../../dist/HITEL_Gallery_Pocket_Korean_100M.apk
           cp "$(find app/build/outputs/apk/androidTest -name '*.apk' -print -quit)" ../../../dist/gallery-instrumentation.apk
+      - name: Explicitly re-sign both APKs with persistent key
+        run: |
+          set -euo pipefail
+          signer="$ANDROID_HOME/build-tools/36.0.0/apksigner"
+          key="$HOME/.android/debug.keystore"
+          actual=$(keytool -exportcert -keystore "$key" -storepass android -alias androiddebugkey | sha256sum | cut -d' ' -f1)
+          test "$actual" = "$HITEL_GALLERY_EXPECTED_SHA256"
+          for apk in dist/HITEL_Gallery_Pocket_Korean_100M.apk dist/gallery-instrumentation.apk; do
+            "$signer" sign --ks "$key" --ks-key-alias androiddebugkey --ks-pass pass:android --key-pass pass:android --out "$apk.fixed" "$apk"
+            "$signer" verify --verbose --print-certs "$apk.fixed" | tee "$apk.signer.txt"
+            actual=$(sed -n 's/^Signer #1 certificate SHA-256 digest: //p' "$apk.signer.txt")
+            test "$actual" = "$HITEL_GALLERY_EXPECTED_SHA256"
+            mv "$apk.fixed" "$apk"
+          done
       - name: Verify APK signer and packaged Korean model
         run: |
           set -euo pipefail
@@ -194,18 +208,13 @@ jobs:
           print('ANDROID_KOREAN_TRANSCRIPT',text)
           assert norm(text)==norm(expected),text
           PY
-      - uses: actions/upload-artifact@v4
-        if: always()
-        with:
-          name: gallery-pocket-korean-build-evidence
-          path: evidence/
       - name: Publish final signed test APK (private repository)
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
           test "$(gh repo view "$GITHUB_REPOSITORY" --json visibility --jq .visibility)" = PRIVATE
-          gh release create "hitel-gallery-pocket-ko-$GITHUB_RUN_ID" dist/HITEL_Gallery_Pocket_Korean_100M.apk dist/SHA256SUMS.txt evidence/signature.txt evidence/gallery-korean-asr.json --target "$GITHUB_SHA" --title "HITEL Gallery Pocket TTS Korean 100M" --notes "Existing seven-language model is unchanged. Korean companion uses the existing MediaPipe TTS engine. Gallery Android x86_64 English-Korean-English PCM and Korean independent ASR passed. ARM64 physical device pending. Fixed development signer SHA256: $HITEL_GALLERY_EXPECTED_SHA256. First migration from an unmatched old debug signature may need a one-time reinstall; subsequent releases use this same signer." --prerelease
+          gh release create "hitel-gallery-pocket-ko-$GITHUB_RUN_ID" dist/HITEL_Gallery_Pocket_Korean_100M.apk dist/SHA256SUMS.txt evidence/signature.txt evidence/gallery-korean-asr.json evidence/instrumentation.txt --target "$GITHUB_SHA" --title "HITEL Gallery Pocket TTS Korean 100M" --notes "Existing seven-language model is unchanged. Korean companion uses the existing MediaPipe TTS engine. Gallery Android x86_64 English-Korean-English PCM and Korean independent ASR passed. ARM64 physical device pending. Fixed development signer SHA256: $HITEL_GALLERY_EXPECTED_SHA256. First migration from an unmatched old debug signature may need a one-time reinstall; subsequent releases use this same signer." --prerelease
       - name: Clean temporary signing material
         if: always()
         run: rm -f "$HOME/.android/debug.keystore"
