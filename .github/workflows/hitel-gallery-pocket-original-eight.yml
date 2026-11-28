@@ -1,4 +1,4 @@
-name: HITEL Gallery original single-engine Pocket TTS eight languages
+name: HITEL Gallery original Pocket TTS external Korean 100M model
 on:
   push:
     branches: [build/gallery-original-eight-fixed-signing-20261128]
@@ -14,7 +14,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 65
     env:
-      SOURCE_SHA: bfeaf86cd08167411d90fdd6c88b6a7fc110c97e
+      SOURCE_SHA: c7747d4f1ef5d46828f5c12273856d9b5aa33035
       SIGNING_TAG: hitel-gallery-private-debug-signing-v1
     steps:
       - uses: actions/checkout@v4
@@ -83,7 +83,7 @@ jobs:
           git -C upstream add -N .
           git -C upstream diff --check
           git -C upstream diff --stat > evidence/patch-stat.txt
-      - name: Reproduce validated Korean BF16 companion
+      - name: Reproduce validated Korean BF16 external model pack
         run: |
           set -euo pipefail
           sudo apt-get update -qq
@@ -120,9 +120,27 @@ jobs:
           assets=upstream/Android/src/app/src/main/assets/hitel
           mkdir -p "$assets"
           python source/gallery-xr-supertonic/pack_korean_pocket_tts.py --reference inputs/pocket_tts_int8.litertlm --schema litert/schema/core/litertlm_header_schema.fbs --weights inputs/weights/pocket_tts_weights_ko.bin --tokenizer inputs/tokenizer.model --voice inputs/voices/layer-kv-time.bf16 --out inputs/eight/pocket_tts_int8.litertlm --mode multilingual-ko
-          python source/gallery-xr-supertonic/build_pocket_eight_delta.py inputs/pocket_tts_int8.litertlm inputs/eight/pocket_tts_int8.litertlm "$assets"
+          mkdir -p inputs/ko-pack
+          python source/gallery-xr-supertonic/build_pocket_eight_delta.py inputs/pocket_tts_int8.litertlm inputs/eight/pocket_tts_int8.litertlm inputs/ko-pack
+          cp inputs/ko-pack/pocket-eight.json "$assets/"
           cp "$assets/pocket-eight.json" evidence/
-          rm -rf inputs/eight
+          python - <<'PY'
+          import zipfile,pathlib
+          with zipfile.ZipFile('dist/PocketTTS_Korean_100M.zip','w',compression=zipfile.ZIP_STORED) as z:
+              for name in ['pocket-eight-header.bin','pocket-eight-tail.bin']:
+                  z.write(pathlib.Path('inputs/ko-pack')/name,name)
+          with zipfile.ZipFile('dist/PocketTTS_Korean_100M.zip') as z:
+              assert z.testzip() is None
+          PY
+          (cd dist && sha256sum PocketTTS_Korean_100M.zip > MODEL_SHA256SUMS.txt)
+          rm -rf inputs/eight inputs/ko-pack
+      - name: Publish separately downloadable Korean model pack
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          test "$(gh repo view "$GITHUB_REPOSITORY" --json visibility --jq .visibility)" = PRIVATE
+          gh release create "hitel-pocket-ko-model-$GITHUB_RUN_ID" dist/PocketTTS_Korean_100M.zip dist/MODEL_SHA256SUMS.txt evidence/pocket-eight.json --target "$GITHUB_SHA" --title "Pocket TTS Korean 100M external model" --notes "Separate Korean model data pack for the matching upcoming external-model Gallery APK; original seven-language base model is required. No APK bundled." --prerelease
       - name: Android dependencies
         run: |
           set -euo pipefail
@@ -138,7 +156,7 @@ jobs:
         run: |
           set -euo pipefail
           ./gradlew :app:assembleDebug :app:assembleDebugAndroidTest --no-daemon --max-workers=2 --stacktrace 2>&1 | tee ../../../evidence/build.txt
-          cp "$(find app/build/outputs/apk/debug -name '*.apk' -print -quit)" ../../../dist/HITEL_Gallery_Pocket_Original_8Languages.apk
+          cp "$(find app/build/outputs/apk/debug -name '*.apk' -print -quit)" ../../../dist/HITEL_Gallery_Pocket_External_KO.apk
           cp "$(find app/build/outputs/apk/androidTest -name '*.apk' -print -quit)" ../../../dist/gallery-instrumentation.apk
       - name: Explicitly re-sign both APKs with persistent key
         run: |
@@ -147,7 +165,7 @@ jobs:
           key="$HOME/.android/debug.keystore"
           actual=$(keytool -exportcert -keystore "$key" -storepass android -alias androiddebugkey | sha256sum | cut -d' ' -f1)
           test "$actual" = "$HITEL_GALLERY_EXPECTED_SHA256"
-          for apk in dist/HITEL_Gallery_Pocket_Original_8Languages.apk dist/gallery-instrumentation.apk; do
+          for apk in dist/HITEL_Gallery_Pocket_External_KO.apk dist/gallery-instrumentation.apk; do
             "$signer" sign --ks "$key" --ks-key-alias androiddebugkey --ks-pass pass:android --key-pass pass:android --out "$apk.fixed" "$apk"
             "$signer" verify --verbose --print-certs "$apk.fixed" | tee "$apk.signer.txt"
             actual=$(sed -n 's/^Signer #1 certificate SHA-256 digest: //p' "$apk.signer.txt")
@@ -157,7 +175,7 @@ jobs:
       - name: Verify APK signer and packaged Korean model
         run: |
           set -euo pipefail
-          apk=dist/HITEL_Gallery_Pocket_Original_8Languages.apk
+          apk=dist/HITEL_Gallery_Pocket_External_KO.apk
           "$ANDROID_HOME/build-tools/36.0.0/apksigner" verify --verbose --print-certs "$apk" | tee evidence/signature.txt
           actual=$(sed -n 's/^Signer #1 certificate SHA-256 digest: //p' evidence/signature.txt)
           test "$actual" = "$HITEL_GALLERY_EXPECTED_SHA256"
@@ -165,10 +183,13 @@ jobs:
           grep -F "package: name='com.google.aiedge.gallery'" evidence/badging.txt
           unzip -p "$apk" assets/hitel/pocket-eight.json > evidence/apk-model.json
           cmp evidence/apk-model.json evidence/pocket-eight.json
-          for asset in pocket-eight-header.bin pocket-eight-tail.bin; do
-            unzip -p "$apk" "assets/hitel/$asset" | sha256sum
-          done
-          (cd dist && sha256sum HITEL_Gallery_Pocket_Original_8Languages.apk > SHA256SUMS.txt)
+          unzip -Z1 "$apk" > evidence/apk-entries.txt
+          if grep -E 'assets/hitel/pocket-(eight-(header|tail)\.bin|tts_ko_int8\.litertlm)' evidence/apk-entries.txt; then
+            echo "ERROR: model payload embedded in APK"; exit 1
+          fi
+          echo "NO_KOREAN_MODEL_PAYLOAD_IN_APK"
+          (cd dist && sha256sum -c MODEL_SHA256SUMS.txt)
+          (cd dist && sha256sum HITEL_Gallery_Pocket_External_KO.apk > SHA256SUMS.txt)
       - name: Free generated build and model conversion workspace before emulator
         run: |
           set -euo pipefail
@@ -191,18 +212,22 @@ jobs:
           adb shell getprop ro.dalvik.vm.native.bridge | tee evidence/native-bridge.txt
           grep -F arm64-v8a evidence/abilist.txt
           grep -F libndk_translation.so evidence/native-bridge.txt
-          adb install --abi arm64-v8a -r dist/HITEL_Gallery_Pocket_Original_8Languages.apk
+          adb install --abi arm64-v8a -r dist/HITEL_Gallery_Pocket_External_KO.apk
           adb install -r -t dist/gallery-instrumentation.apk
           adb shell dumpsys package "$pkg" | grep -F primaryCpuAbi=arm64-v8a
           adb shell run-as "$pkg" mkdir -p files/pocketprobe/baseline
           adb push inputs/pocket_tts_int8.litertlm /data/local/tmp/pocket-probe.litertlm
           adb shell "run-as $pkg cp /data/local/tmp/pocket-probe.litertlm files/pocketprobe/baseline/pocket_tts_int8.litertlm"
           adb shell rm /data/local/tmp/pocket-probe.litertlm
+          adb push dist/PocketTTS_Korean_100M.zip /data/local/tmp/PocketTTS_Korean_100M.zip
+          adb shell "run-as $pkg cp /data/local/tmp/PocketTTS_Korean_100M.zip files/pocketprobe/PocketTTS_Korean_100M.zip"
+          adb shell rm /data/local/tmp/PocketTTS_Korean_100M.zip
           adb logcat -c
           adb shell am instrument -w -r -e class com.google.ai.edge.gallery.services.tts.PocketOriginalEightGalleryIntegrationTest "$pkg.test/androidx.test.runner.AndroidJUnitRunner" | tee evidence/instrumentation.txt
           adb logcat -d > evidence/logcat.txt
-          grep -E 'GALLERY_EIGHT_TIMING|ORIGINAL_7_PAYLOAD_PRESERVED_KO_APPENDED|GALLERY_POCKET_PCM_PASS' evidence/logcat.txt | tee evidence/timing.txt
+          grep -E 'EXTERNAL_KOREAN_PACK_IMPORT_PASS|GALLERY_EIGHT_TIMING|ORIGINAL_7_PAYLOAD_PRESERVED_KO_APPENDED|GALLERY_POCKET_PCM_PASS' evidence/logcat.txt | tee evidence/timing.txt
           grep -F 'OK (1 test)' evidence/instrumentation.txt
+          grep -F EXTERNAL_KOREAN_PACK_IMPORT_PASS evidence/timing.txt
           test "$(grep -c GALLERY_EIGHT_TIMING evidence/timing.txt)" -eq 6
           test "$(grep -c ORIGINAL_7_PAYLOAD_PRESERVED_KO_APPENDED evidence/timing.txt)" -eq 1
           for i in 0 1 2 3 4 5; do
@@ -251,7 +276,7 @@ jobs:
         run: |
           set -euo pipefail
           test "$(gh repo view "$GITHUB_REPOSITORY" --json visibility --jq .visibility)" = PRIVATE
-          gh release create "hitel-gallery-pocket-original-eight-$GITHUB_RUN_ID" dist/HITEL_Gallery_Pocket_Original_8Languages.apk dist/SHA256SUMS.txt evidence/signature.txt evidence/asr.json evidence/timing.txt evidence/instrumentation.txt evidence/pocket-eight.json --target "$GITHUB_SHA" --title "HITEL Gallery Original Pocket TTS - 8 languages" --notes "Existing engine lifecycle retained. Korean-only native registration, model payload appended to unchanged seven-language download. ARM64 translation runtime Gallery test and independent ASR passed. Physical ARM64 speed remains to be measured." --prerelease
+          gh release create "hitel-gallery-pocket-external-ko-$GITHUB_RUN_ID" dist/HITEL_Gallery_Pocket_External_KO.apk dist/PocketTTS_Korean_100M.zip dist/MODEL_SHA256SUMS.txt dist/SHA256SUMS.txt evidence/signature.txt evidence/asr.json evidence/timing.txt evidence/instrumentation.txt evidence/pocket-eight.json --target "$GITHUB_SHA" --title "HITEL Gallery Original Pocket TTS - 8 languages" --notes "Existing engine lifecycle retained. No Korean model payload in APK. Import separate Korean ZIP through local file picker; model payload appended to unchanged seven-language download. ARM64 translation runtime Gallery test and independent ASR passed. Physical ARM64 speed remains to be measured." --prerelease
       - name: Clean temporary signing material
         if: always()
         run: rm -f "$HOME/.android/debug.keystore"
