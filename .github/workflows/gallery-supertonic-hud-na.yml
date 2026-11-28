@@ -103,6 +103,14 @@ jobs:
           "$ANDROID_HOME/build-tools/36.0.0/aapt2" dump badging dist/HITEL_Gallery_Supertonic_Realtime.apk > evidence/badging.txt
           grep -F "package: name='com.google.aiedge.gallery'" evidence/badging.txt
           (cd dist && sha256sum HITEL_Gallery_Supertonic_Realtime.apk > SHA256SUMS.txt)
+      - name: Free build-only storage before emulator
+        run: |
+          set -euo pipefail
+          df -h .
+          rm -rf upstream source input "$HOME/.gradle/caches" "$HOME/.gradle/wrapper" "$HOME/.gradle/daemon"
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android/sdk/ndk /opt/ghc /usr/local/share/boost
+          df -h .
+          test "$(df --output=avail -B1 . | tail -1)" -gt 15000000000
       - name: Prepare proven emulator verification
         run: |
           test -c /dev/kvm
@@ -142,9 +150,8 @@ jobs:
           set -euo pipefail
           gh release create "hitel-gallery-supertonic-hud-na-$GITHUB_RUN_ID" dist/HITEL_Gallery_Supertonic_Realtime.apk dist/SHA256SUMS.txt evidence/signature.txt evidence/upgrade-result.txt evidence/result.txt evidence/source.sha evidence/ko-KR.wav evidence/en-US.wav evidence/na.wav evidence/incremental.wav evidence/logcat.txt --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "Gallery Supertonic HUD incremental NA only" --notes "Existing fixed signature and package; HUD snapshot input without reply-tag or length threshold; native mixed mode only. Emulator upgrade and native PCM tests. Full live LLM UI-to-speaker timing requires device verification." --prerelease
           gh release view "hitel-gallery-supertonic-hud-na-$GITHUB_RUN_ID" --repo "$GITHUB_REPOSITORY" --json assets,url
-      - name: Preserve failed verification evidence
+      - name: Print failed verification evidence
         if: failure()
-        uses: actions/upload-artifact@v4
-        with:
-          name: gallery-hud-na-failure
-          path: evidence/
+        run: |
+          df -h .
+          if test -f evidence/logcat.txt; then tail -n 200 evidence/logcat.txt; fi
