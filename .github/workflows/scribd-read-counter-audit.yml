@@ -47,5 +47,23 @@ jobs:
                       if re.search(r'ugc_documents_read_count|DOCUMENT_READ|\.isNonUgc\(',line):
                           print('CALLSITE',n,i+1)
                           for k in range(max(0,i-5),min(len(lines),i+6)): print(f'{k+1}: {lines[k]}')
+          print('SECOND_PASS')
+          for n in names:
+              a=z.read(n).decode('utf-8','replace').splitlines()
+              if n.endswith('/n5.java'):
+                  print('PREF_BASE',n,len(a))
+                  for i,line in enumerate(a,1):
+                      if i<=160: print(f'{i}: {line}')
+              if n.endswith('/ScribdApp.java'):
+                  for i,line in enumerate(a):
+                      if 'last_date_updated' in line or 'u7iVar' in line:
+                          if 'last_date_updated' in line:
+                              print('DATE_STATE',n,i+1)
+                              for k in range(max(0,i-18),min(len(a),i+6)): print(f'{k+1}: {a[k]}')
+              for i,line in enumerate(a):
+                  if re.search(r'new u7i\(|new t7i\(|ugc_document_id_|ugc_access_restriction_hud_docs_count_text',line):
+                      if 'ugc_access_restriction_hud_docs_count_text' in line: continue
+                      print('REFERENCE',n,i+1)
+                      for k in range(max(0,i-5),min(len(a),i+6)): print(f'{k+1}: {a[k]}')
           print('AUDIT_COMPLETE')
           PY
