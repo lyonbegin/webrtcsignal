@@ -19,6 +19,9 @@ public final class Workers {
     private final Handler main = new Handler(Looper.getMainLooper());
     private final FiveWorkers pool = new FiveWorkers();
     private final File folder;
+    // Legacy archived prefix only. New progress is keyed by exact exam ID.
+    private static final int LEGACY_ARCHIVED_PREFIX = 133239;
+    private final PcTransfer pc;
     private final String script;
     private final String[] states = {"대기", "대기", "대기", "대기", "대기"};
     private WeakReference<Activity> activity = new WeakReference<>(null);
@@ -36,6 +39,7 @@ public final class Workers {
         File base = app.getExternalFilesDir(Environment.DIRECTORY_DOCUMENTS);
         folder = new File(base == null ? app.getFilesDir() : base, "ReadFlow");
         if (!folder.isDirectory() && !folder.mkdirs()) throw new IOException("CREATE_DIRECTORY_FAILED");
+        pc = new PcTransfer(new File(app.getFilesDir(), "workers.success.jsonl"));
         try (InputStream in = app.getAssets().open("hitel_worker_queue.js"); ByteArrayOutputStream out = new ByteArrayOutputStream()) {
             byte[] b = new byte[8192]; int n;
             while ((n = in.read(b)) != -1) out.write(b, 0, n);
@@ -97,39 +101,33 @@ public final class Workers {
             }).show();
         render();
     }
-    // PaperJob creates numeric exam directories. Count their names only;
-    // no per-entry stat, timestamps, completion file or PDF inspection.
+    // Read the permanent PC-acknowledged ledger once, off the UI thread.
     private void countAndStart() {
         final long serial = ++countSerial;
-        countingFolders = true; lastError = ""; queueInfo = "저장 폴더 개수 확인 중"; render();
+        countingFolders = true; lastError = ""; queueInfo = "PC 저장 성공 기록 읽는 중"; render();
         new Thread(() -> {
-            String[] names = folder.list();
-            int count = 0;
-            if (names != null) {
-                java.util.regex.Pattern exam = java.util.regex.Pattern.compile("[1-9][0-9]{0,9}");
-                for (String name : names) {
-                    if (exam.matcher(name).matches()) count++;
-                }
-            }
-            final int total = 133239 + count;
+            String failure = "";
+            try { pc.load(); } catch (Exception e) { failure = OriginalApi.reason(e); }
+            final String problem = failure;
             main.post(() -> {
                 if (serial != countSerial) return;
                 countingFolders = false;
-                if (names == null) { lastError = "RESUME_DIRECTORY_LIST_FAILED"; render(); return; }
-                resumeCount = total;
+                if (!problem.isEmpty()) { lastError = problem; queueInfo = "성공 기록 읽기 실패"; render(); return; }
+                resumeCount = LEGACY_ARCHIVED_PREFIX;
                 enabled = true;
-                queueInfo = "저장 폴더 " + total + " · 재개 순번 " + ((long)total + 1);
+                queueInfo = "기존 보관 " + resumeCount + " · PC 성공 기록 " + pc.size();
                 Activity a = activity.get(); if (a != null) screen(a, true);
-                log("START", "", "resumeCount=" + total);
+                log("START", "", "legacyPrefix=" + resumeCount + ",pcSaved=" + pc.size());
                 render();
             });
-        }, "readflow-count-folders").start();
+        }, "readflow-load-success").start();
     }
     private String report() {
         StringBuilder b = new StringBuilder(enabled ? "실행 중" : "정지 / 대기");
         b.append(" · 처리 중 ").append(5-pool.available()).append("/5\n성공 ").append(succeeded)
             .append(" · 실패 ").append(failed).append('\n').append(queueInfo).append('\n');
         for (int i=0;i<5;i++) b.append("Worker ").append(i+1).append(": ").append(states[i]).append('\n');
+        b.append("PC 저장 성공 기록 ").append(pc.size()).append('\n');
         return b.append(OriginalApi.status()).append('\n').append(lastError).append("\n저장: ").append(folder).toString();
     }
     private void render() { TextView t = panel.get(); if (t != null) t.setText(report()); }
@@ -210,6 +208,10 @@ public final class Workers {
     }
     private void submit(WebView web, JSONObject job) throws Exception {
         final String id = job.getString("id"), title = job.optString("title", id), token = job.getString("token");
+        if (pc.contains(id)) {
+            js(web, "window.hitelWorkerQueue&&window.hitelWorkerQueue.ack("+JSONObject.quote(token)+",true)");
+            return;
+        }
         final WeakReference<WebView> target = new WeakReference<>(web);
         final String[] result = {""};
         boolean accepted = pool.submit(id, slot -> {
@@ -219,6 +221,18 @@ public final class Workers {
                 main.post(() -> { states[slot] = id + " · " + stage; render(); });
                 log("STAGE_WORKER_"+(slot+1), id, stage);
             });
+            main.post(() -> { states[slot] = id + " · PC 전송"; render(); });
+            try {
+                pc.push(folder, id);
+                pc.record(id);
+            } catch (Exception e) {
+                throw new IOException("PC_TRANSFER_FAILED: " + OriginalApi.reason(e), e);
+            }
+            // A durable local record exists only after the PC verified the bytes.
+            // Leave the numeric directory for compatibility with the previous APK.
+            String cleanup = pc.clean(folder, id);
+            if (!cleanup.isEmpty()) log("PC_CLEANUP_PENDING", id, cleanup);
+            result[0] = result[0] + " · PC_SAVED" + (cleanup.isEmpty() ? "" : " · CLEANUP_PENDING");
         }, (slot, error) -> {
             final boolean ok = error == null;
             final String detail = ok ? result[0] : OriginalApi.reason(error);
@@ -228,12 +242,19 @@ public final class Workers {
                 states[slot] = id + " · " + detail;
                 if (!ok) {
                     lastError = id + " · " + detail;
+                    if (detail.contains("PC_TRANSFER_FAILED")) {
+                        enabled = false; lastError += " · PC 수신기/USB 연결 확인 후 계속해 주십시오.";
+                    }
                     if (detail.contains("API_HTTP_401") || detail.contains("API_HTTP_403") || detail.contains("API_HTTP_429")) {
                         enabled = false; lastError += " · 로그인 또는 서버 상태 확인 후 계속해 주십시오.";
                     }
                 }
                 WebView w = target.get();
-                if (w != null) js(w, "window.hitelWorkerQueue&&window.hitelWorkerQueue.ack("+JSONObject.quote(token)+","+ok+")");
+                if (w != null) {
+                    if (!ok && detail.contains("PC_TRANSFER_FAILED"))
+                        js(w, "window.hitelWorkerQueue&&window.hitelWorkerQueue.release("+JSONObject.quote(token)+")");
+                    else js(w, "window.hitelWorkerQueue&&window.hitelWorkerQueue.ack("+JSONObject.quote(token)+","+ok+")");
+                }
                 Activity a = activity.get(); if (a != null) screen(a, enabled);
                 render();
             });
@@ -251,5 +272,117 @@ public final class Workers {
                 .put("examNo", id).put("detail", detail).put("thread", Thread.currentThread().getName());
             try (FileOutputStream out = new FileOutputStream(file, true)) { out.write((line+"\n").getBytes("UTF-8")); }
         } catch (Exception e) { android.util.Log.e("ReadFlowWorkers", "LOG_WRITE_FAILED", e); }
+    }
+
+    /** Synchronous stage owned by the same exam worker. No polling or extra worker. */
+    private static final class PcTransfer {
+        private final File ledger;
+        private final java.util.HashSet<String> saved = new java.util.HashSet<>();
+        private boolean loaded;
+        PcTransfer(File ledger) { this.ledger = ledger; }
+
+        synchronized void load() throws IOException {
+            if (loaded) return;
+            if (ledger.exists()) {
+                try (BufferedReader r = new BufferedReader(new InputStreamReader(
+                        new FileInputStream(ledger), java.nio.charset.StandardCharsets.UTF_8))) {
+                    String line;
+                    while ((line = r.readLine()) != null) {
+                        try {
+                            JSONObject j = new JSONObject(line);
+                            String id = j.optString("examNo");
+                            if ("PC_SAVED".equals(j.optString("status")) && validId(id))
+                                saved.add(id);
+                        } catch (JSONException ignored) {
+                            // A torn final line cannot prove a completed PC save.
+                        }
+                    }
+                }
+            }
+            loaded = true;
+        }
+        static boolean validId(String id) {
+            return id != null && id.matches("[1-9][0-9]{0,9}") && Long.parseLong(id) <= Integer.MAX_VALUE;
+        }
+        synchronized boolean contains(String id) { return saved.contains(id); }
+        synchronized int size() { return saved.size(); }
+
+        synchronized void record(String id) throws Exception {
+            if (!loaded || !validId(id)) throw new IOException("LEDGER_NOT_READY");
+            if (saved.contains(id)) return;
+            JSONObject j = new JSONObject().put("examNo", id).put("status", "PC_SAVED")
+                .put("time", System.currentTimeMillis());
+            try (FileOutputStream f = new FileOutputStream(ledger, true)) {
+                // Leading newline isolates a possible torn previous record.
+                f.write(("\n" + j.toString() + "\n").getBytes(java.nio.charset.StandardCharsets.UTF_8));
+                f.getFD().sync();
+            }
+            saved.add(id);
+        }
+
+        private File[] files(File root, String id) throws Exception {
+            if (!validId(id)) throw new IOException("INVALID_EXAM");
+            File dir = new File(root, id);
+            File marker = new File(dir, "complete.json");
+            JSONObject j = new JSONObject(PaperJob.read(marker));
+            if (!id.equals(j.getString("examNo"))) throw new IOException("MARKER_ID_MISMATCH");
+            File model = new File(dir, id + ".json"), questions = new File(dir, id + ".questions.json");
+            File pdf = new File(dir, id + ".pdf");
+            if (!model.isFile() || !questions.isFile() || model.length() != j.getLong("jsonBytes")
+                || questions.length() != j.getLong("questionBytes"))
+                throw new IOException("MARKER_SIZE_MISMATCH");
+            if (j.getBoolean("pdf")) {
+                if (!pdf.isFile() || pdf.length() != j.getLong("pdfBytes") || !PaperJob.validPdf(pdf))
+                    throw new IOException("PDF_INVALID");
+                return new File[]{pdf, model, questions, marker};
+            }
+            return new File[]{model, questions, marker};
+        }
+
+        void push(File root, String id) throws Exception {
+            File[] inputs = files(root, id);
+            try (java.net.Socket socket = new java.net.Socket()) {
+                socket.connect(new java.net.InetSocketAddress("127.0.0.1", 8765), 5000);
+                socket.setSoTimeout(120000);
+                DataOutputStream out = new DataOutputStream(new BufferedOutputStream(socket.getOutputStream(), 256*1024));
+                out.writeBytes("RF01");
+                out.writeUTF(id);
+                out.writeInt(inputs.length);
+                byte[] buffer = new byte[256*1024];
+                for (File f : inputs) {
+                    long size = f.length();
+                    if (size <= 0) throw new IOException("EMPTY_FILE");
+                    out.writeUTF(f.getName());
+                    out.writeLong(size);
+                    java.security.MessageDigest hash = java.security.MessageDigest.getInstance("SHA-256");
+                    long remaining = size;
+                    try (InputStream in = new FileInputStream(f)) {
+                        while (remaining > 0) {
+                            int n = in.read(buffer, 0, (int)Math.min((long)buffer.length, remaining));
+                            if (n < 0) throw new EOFException("SOURCE_TRUNCATED");
+                            out.write(buffer, 0, n);
+                            hash.update(buffer, 0, n);
+                            remaining -= n;
+                        }
+                        if (in.read() != -1) throw new IOException("SOURCE_GREW");
+                    }
+                    out.write(hash.digest());
+                }
+                out.flush();
+                if (socket.getInputStream().read() != 1) throw new IOException("PC_ACK_NOT_RECEIVED");
+            }
+        }
+
+        String clean(File root, String id) {
+            if (!contains(id)) return "NO_DURABLE_RECORD";
+            try {
+                File[] inputs = files(root, id);
+                StringBuilder pending = new StringBuilder();
+                for (File f : inputs) {
+                    if (!f.delete() && f.exists()) pending.append(f.getName()).append(" ");
+                }
+                return pending.toString();
+            } catch (Exception e) { return OriginalApi.reason(e); }
+        }
     }
 }
