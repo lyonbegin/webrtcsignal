@@ -176,7 +176,7 @@ jobs:
               with zipfile.ZipFile(base) as src,zipfile.ZipFile(dest,'w') as dst:
                   for entry in src.infolist():
                       n=entry.filename
-                      if re.match(r'^META-INF/(?:MANIFEST\.MF|[^/]+\.(?:SF|RSA|DSA|EC)),n,re.I):continue
+                      if re.fullmatch(r'META-INF/(?:MANIFEST\.MF|[^/]+\.(?:SF|RSA|DSA|EC))',n,re.I):continue
                       b=src.read(entry)
                       dst.writestr(entry, dex if n=='classes9.dex' else patch(b) if debug and n=='AndroidManifest.xml' else b)
               with zipfile.ZipFile(base) as src,zipfile.ZipFile(dest) as dst:
