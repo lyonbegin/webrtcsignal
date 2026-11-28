@@ -14,9 +14,6 @@ jobs:
     runs-on: ${{ matrix.os }}
     timeout-minutes: 15
     steps:
-      - uses: actions/checkout@v4
-        with:
-          sparse-checkout: android/scribdlocal
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
@@ -24,6 +21,23 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
+      - name: Fetch exact source inputs
+        shell: python
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          import os,json,base64,hashlib,urllib.request,pathlib
+          root='android/scribdlocal/'
+          java=root+'src/com/hitel/scribdlocal/'
+          files=[java+x+'.java' for x in ('PcWire','PcPush','LocalPdfs','OfflineReadQueue','LocalPdfActivity','CacheFiles','CompletionGate')]
+          files += [root+'pc_receiver.py',root+'qa/test_pc_transfer.py',root+'qa/PcWireProbe.java']
+          for file in files:
+              url='https://api.github.com/repos/'+os.environ['GITHUB_REPOSITORY']+'/contents/'+file+'?ref='+os.environ['GITHUB_SHA']
+              req=urllib.request.Request(url,headers={'Authorization':'Bearer '+os.environ['GH_TOKEN'],'Accept':'application/vnd.github+json'})
+              with urllib.request.urlopen(req) as response: data=json.load(response)
+              raw=base64.b64decode(data['content'])
+              assert hashlib.sha1(b'blob '+str(len(raw)).encode()+b'\0'+raw).hexdigest()==data['sha']
+              p=pathlib.Path(file);p.parent.mkdir(parents=True,exist_ok=True);p.write_bytes(raw)
       - name: Test Java and Python wire contract
         shell: bash
         env:
@@ -37,20 +51,42 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
-      - uses: actions/checkout@v4
-        with:
-          sparse-checkout: android/scribdlocal
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
           java-version: '17'
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Fetch exact source inputs
+        shell: python
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          import os,json,base64,hashlib,urllib.request,pathlib
+          root='android/scribdlocal/'
+          java=root+'src/com/hitel/scribdlocal/'
+          files=[java+x+'.java' for x in ('PcWire','PcPush','LocalPdfs','OfflineReadQueue','LocalPdfActivity','CacheFiles','CompletionGate')]
+          files += [root+'pc_receiver.py',root+'qa/test_pc_transfer.py',root+'qa/PcWireProbe.java']
+          for file in files:
+              url='https://api.github.com/repos/'+os.environ['GITHUB_REPOSITORY']+'/contents/'+file+'?ref='+os.environ['GITHUB_SHA']
+              req=urllib.request.Request(url,headers={'Authorization':'Bearer '+os.environ['GH_TOKEN'],'Accept':'application/vnd.github+json'})
+              with urllib.request.urlopen(req) as response: data=json.load(response)
+              raw=base64.b64decode(data['content'])
+              assert hashlib.sha1(b'blob '+str(len(raw)).encode()+b'\0'+raw).hexdigest()==data['sha']
+              p=pathlib.Path(file);p.parent.mkdir(parents=True,exist_ok=True);p.write_bytes(raw)
       - name: Compile helpers against actual Android API 29
         shell: bash
         run: |
           set -euo pipefail
-          android="$ANDROID_HOME/platforms/android-29/android.jar"
-          test -f "$android" || sdkmanager 'platforms;android-29'
-          bt=$(find "$ANDROID_HOME/build-tools" -mindepth 1 -maxdepth 1 -type d | sort -V | tail -1)
+          sdk="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
+          android="$sdk/platforms/android-29/android.jar"
+          if [ ! -f "$android" ]; then
+            manager=$(find "$sdk" -name sdkmanager -type f | head -1)
+            test -n "$manager"
+            "$manager" --sdk_root="$sdk" 'platforms;android-29'
+          fi
+          bt=$(find "$sdk/build-tools" -mindepth 1 -maxdepth 1 -type d | sort -V | tail -1)
           mkdir -p work/classes work/dex
           javac --release 8 -cp "$android" -d work/classes android/scribdlocal/src/com/hitel/scribdlocal/*.java
           "$bt/d8" --min-api 29 --lib "$android" --output work/dex work/classes/com/hitel/scribdlocal/*.class
