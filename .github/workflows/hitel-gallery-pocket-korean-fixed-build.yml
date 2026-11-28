@@ -18,6 +18,11 @@ jobs:
       SIGNING_TAG: hitel-gallery-private-debug-signing-v1
     steps:
       - uses: actions/checkout@v4
+      - name: Reserve runner disk space before model conversion and Gradle
+        run: |
+          df -h
+          sudo rm -rf /usr/share/dotnet /opt/ghc /usr/local/share/boost /usr/local/lib/android/sdk/ndk /usr/local/lib/android/sdk/cmake
+          df -h
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
@@ -159,6 +164,24 @@ jobs:
           unzip -p "$apk" assets/hitel/pocket_tts_ko_int8.litertlm | sha256sum | cut -d' ' -f1 > evidence/apk-model.sha256
           cmp evidence/apk-model.sha256 evidence/pocket_tts_ko_int8.sha256
           (cd dist && sha256sum HITEL_Gallery_Pocket_Korean_100M.apk > SHA256SUMS.txt)
+      - name: Preserve verified signed APK as device-test candidate
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          test "$(gh repo view "$GITHUB_REPOSITORY" --json visibility --jq .visibility)" = PRIVATE
+          gh release create "hitel-gallery-pocket-ko-test-$GITHUB_RUN_ID" dist/HITEL_Gallery_Pocket_Korean_100M.apk dist/SHA256SUMS.txt evidence/signature.txt --target "$GITHUB_SHA" --title "HITEL Gallery Korean Pocket TTS 100M - device test candidate" --notes "APK compiled; fixed signer and embedded model checksum verified. Integrated Android routing and physical device tests not yet confirmed. Fixed development signer SHA256: $HITEL_GALLERY_EXPECTED_SHA256." --prerelease
+      - name: Free generated build and model conversion workspace before emulator
+        run: |
+          set -euo pipefail
+          df -h
+          # Only ephemeral CI files and unused hosted-runner toolchains.
+          rm -rf upstream source litert inputs/voices inputs/weights inputs/model.safetensors inputs/pocket_tts_fr_int8.litertlm inputs/test-raw.wav inputs/test-voice.wav
+          rm -rf "$HOME/.cache/huggingface" "$HOME/.cache/pip" "$HOME/.gradle/caches" "$HOME/.gradle/wrapper"
+          python -m pip uninstall -y torch torchaudio pocket-tts || true
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android/sdk/ndk /usr/local/lib/android/sdk/cmake /opt/ghc /usr/local/share/boost
+          df -h
+          test "$(df -B1 --output=avail . | tail -1 | tr -d ' ')" -gt 15000000000
       - name: KVM
         run: sudo chmod a+rw /dev/kvm
       - name: Test actual Gallery language routing
