@@ -33,6 +33,7 @@ public final class LocalPdfs {
     if(app!=null)return;
     app=application.getApplicationContext();
     OfflineReadQueue.init(app);
+    PcPush.init(app);
     log("INIT Scribd 16.24 local PDF build 1");
     application.registerActivityLifecycleCallbacks(new Application.ActivityLifecycleCallbacks(){
       public void onActivityCreated(Activity a,Bundle b){}
@@ -178,6 +179,8 @@ public final class LocalPdfs {
           Uri published=publish(source,temp);
           log("SAVE_OK doc="+source.id+" bytes="+expected+" pages="+pages+" uri="+published);
           toast("Scribd-Local 폴더에 저장했습니다.");
+          // Queue only the final published PDF, never the temporary file or cache.
+          PcPush.saved(source.id, published, expected);
         }catch(Throwable t){error("SAVE_FAIL doc="+source.id,t);toast("PDF 저장 실패 · 로그를 확인해 주세요.");}
         finally{
           if(temp!=null)temp.delete();
@@ -277,7 +280,7 @@ public final class LocalPdfs {
       .setPositiveButton("복사",(d,w)->{
         ((ClipboardManager)host.getSystemService(Context.CLIPBOARD_SERVICE)).setPrimaryClip(ClipData.newPlainText("Scribd_Local_Log",text));
         Toast.makeText(host,"로그를 복사했습니다.",Toast.LENGTH_SHORT).show();
-      }).setNegativeButton("닫기",null).show();
+      }).setNeutralButton("PC 전송",(d,w)->PcPush.show(host)).setNegativeButton("닫기",null).show();
   }
 }
 
