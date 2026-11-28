@@ -1,0 +1,51 @@
+name: Inspect Scribd reading-state references (read only)
+on:
+  push:
+    branches: [analysis/scribd-read-counter-20261128]
+    paths: ['.github/workflows/scribd-read-counter-audit.yml']
+permissions:
+  contents: read
+jobs:
+  audit:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - name: Verify archived JADX and inspect state references
+        run: |
+          python3 - <<'PY'
+          import pathlib,json,hashlib,io,zipfile,re
+          p=pathlib.Path('analysis/scribd-dex')
+          idx=json.loads((p/'index.json').read_text())
+          parts=[]
+          for x in idx['parts']:
+              b=(p/x['name']).read_bytes()
+              assert len(b)==x['size'] and hashlib.sha256(b).hexdigest()==x['sha256']
+              parts.append(b)
+          data=b''.join(parts)
+          assert hashlib.sha256(data).hexdigest()==idx['archive_sha256']
+          print('ARCHIVE_VERIFIED',len(data),flush=True)
+          z=zipfile.ZipFile(io.BytesIO(data))
+          names=[n for n in z.namelist() if n.endswith('.java')]
+          print('JAVA_COUNT',len(names))
+          for n in names:
+              s=z.read(n).decode('utf-8','replace')
+              if 'ugc_documents_read_count' not in s and not re.search(r'/(?:t7i|u7i)\.java$',n): continue
+              lines=s.splitlines()
+              print('SOURCE',n,'LINES',len(lines))
+              if len(lines)<220:
+                  for i,line in enumerate(lines,1): print(f'{i}: {line}')
+              else:
+                  indexes=set()
+                  for i,line in enumerate(lines):
+                      if 'ugc_documents_read_count' in line: indexes.update(range(max(0,i-12),min(len(lines),i+13)))
+                  for i in sorted(indexes): print(f'{i+1}: {lines[i]}')
+          for n in names:
+              if n.endswith('/DocumentViewFragment.java') or n.endswith('/BookPageFragment.java'):
+                  lines=z.read(n).decode('utf-8','replace').splitlines()
+                  for i,line in enumerate(lines):
+                      if re.search(r'ugc_documents_read_count|DOCUMENT_READ|\.isNonUgc\(',line):
+                          print('CALLSITE',n,i+1)
+                          for k in range(max(0,i-5),min(len(lines),i+6)): print(f'{k+1}: {lines[k]}')
+          print('AUDIT_COMPLETE')
+          PY
