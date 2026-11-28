@@ -217,17 +217,49 @@ public final class Workers {
         boolean accepted = pool.submit(id, slot -> {
             main.post(() -> { states[slot] = id + " · 시작"; render(); });
             log("START_WORKER_"+(slot+1), id, "");
-            result[0] = PaperJob.run(folder, id, title, new OriginalApi(), stage -> {
-                main.post(() -> { states[slot] = id + " · " + stage; render(); });
-                log("STAGE_WORKER_"+(slot+1), id, stage);
-            });
-            main.post(() -> { states[slot] = id + " · PC 전송"; render(); });
+            // A source/download failure must never enter the PC transfer stage.
             try {
-                pc.push(folder, id);
+                result[0] = PaperJob.run(folder, id, title, new OriginalApi(), stage -> {
+                    main.post(() -> { states[slot] = id + " · " + stage; render(); });
+                    log("STAGE_WORKER_"+(slot+1), id, stage);
+                });
+            } catch (Exception e) {
+                log("SOURCE_FAILED", id, OriginalApi.reason(e));
+                throw e;
+            }
+
+            // Validate the completed local files before opening any PC socket.
+            // A missing/incomplete source is an item failure, not a network retry.
+            boolean acknowledged = false;
+            for (int attempt = 1; attempt <= 2; attempt++) {
+                final int n = attempt;
+                File[] inputs;
+                try {
+                    inputs = pc.files(folder, id);
+                } catch (Exception e) {
+                    log("PC_SOURCE_INCOMPLETE", id, OriginalApi.reason(e));
+                    throw new IOException("PC_SOURCE_INCOMPLETE", e);
+                }
+                main.post(() -> { states[slot] = id + " · PC 전송 " + n + "/2"; render(); });
+                log("PC_TRANSFER_ATTEMPT", id, Integer.toString(n));
+                try {
+                    pc.push(inputs, id);
+                    acknowledged = true;
+                    break;
+                } catch (Exception e) {
+                    log(n == 1 ? "PC_TRANSFER_RETRY" : "PC_TRANSFER_FAILED", id, OriginalApi.reason(e));
+                    if (n == 2) throw new IOException("PC_TRANSFER_FAILED", e);
+                    main.post(() -> { states[slot] = id + " · PC 전송 재시도 대기"; render(); });
+                    Thread.sleep(1000L);
+                }
+            }
+            if (!acknowledged) throw new IOException("PC_TRANSFER_FAILED");
+            // Do not discard source files if the durable ledger write fails.
+            try {
                 pc.record(id);
             } catch (Exception e) {
-                log("PC_TRANSFER_FAILED", id, OriginalApi.reason(e));
-                throw new IOException("PC_TRANSFER_FAILED", e);
+                log("PC_LEDGER_FAILED", id, OriginalApi.reason(e));
+                throw new IOException("PC_LEDGER_FAILED", e);
             }
             // A durable local record exists only after the PC verified the bytes.
             // Leave the numeric directory for compatibility with the previous APK.
@@ -243,19 +275,20 @@ public final class Workers {
                 states[slot] = id + " · " + detail;
                 if (!ok) {
                     lastError = id + " · " + detail;
-                    if (detail.contains("PC_TRANSFER_FAILED")) {
-                        enabled = false; lastError += " · PC 수신기/USB 연결 확인 후 계속해 주십시오.";
+                    // An individual source/PC transfer failure is counted and skipped.
+                    // Other workers and the producer continue; no source deletion on failure.
+                    if (detail.contains("PC_TRANSFER_FAILED") || detail.contains("PC_SOURCE_INCOMPLETE")
+                        || detail.contains("PC_LEDGER_FAILED")) {
+                        lastError += " · 원본 유지 / 다음 시험지 계속";
                     }
                     if (detail.contains("API_HTTP_401") || detail.contains("API_HTTP_403") || detail.contains("API_HTTP_429")) {
                         enabled = false; lastError += " · 로그인 또는 서버 상태 확인 후 계속해 주십시오.";
                     }
                 }
                 WebView w = target.get();
-                if (w != null) {
-                    if (!ok && detail.contains("PC_TRANSFER_FAILED"))
-                        js(w, "window.hitelWorkerQueue&&window.hitelWorkerQueue.release("+JSONObject.quote(token)+")");
-                    else js(w, "window.hitelWorkerQueue&&window.hitelWorkerQueue.ack("+JSONObject.quote(token)+","+ok+")");
-                }
+                // A failed item is acknowledged as failed, never put back at the
+                // head of the queue after the bounded in-worker retry.
+                if (w != null) js(w, "window.hitelWorkerQueue&&window.hitelWorkerQueue.ack("+JSONObject.quote(token)+","+ok+")");
                 Activity a = activity.get(); if (a != null) screen(a, enabled);
                 render();
             });
@@ -365,8 +398,8 @@ public final class Workers {
             if (!id.equals(j.getString("examNo"))) throw new IOException("MARKER_ID_MISMATCH");
             File model = new File(dir, id + ".json"), questions = new File(dir, id + ".questions.json");
             File pdf = new File(dir, id + ".pdf");
-            if (!model.isFile() || !questions.isFile() || model.length() != j.getLong("jsonBytes")
-                || questions.length() != j.getLong("questionBytes"))
+            if (!model.isFile() || !questions.isFile() || model.length() <= 0 || questions.length() <= 0
+                || model.length() != j.getLong("jsonBytes") || questions.length() != j.getLong("questionBytes"))
                 throw new IOException("MARKER_SIZE_MISMATCH");
             if (j.getBoolean("pdf")) {
                 if (!pdf.isFile() || pdf.length() != j.getLong("pdfBytes") || !PaperJob.validPdf(pdf))
@@ -376,8 +409,7 @@ public final class Workers {
             return new File[]{model, questions, marker};
         }
 
-        void push(File root, String id) throws Exception {
-            File[] inputs = files(root, id);
+        void push(File[] inputs, String id) throws Exception {
             try (java.net.Socket socket = new java.net.Socket()) {
                 socket.connect(new java.net.InetSocketAddress("127.0.0.1", 8765), 5000);
                 socket.setSoTimeout(120000);
