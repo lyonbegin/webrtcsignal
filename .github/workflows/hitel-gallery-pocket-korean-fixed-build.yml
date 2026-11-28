@@ -1,0 +1,211 @@
+name: HITEL Gallery Pocket Korean fixed signing build
+on:
+  push:
+    branches: [build/hitel-gallery-fixed-signing-20261128]
+    paths: ['.github/workflows/hitel-gallery-pocket-korean-fixed-build.yml']
+  workflow_dispatch:
+permissions:
+  contents: write
+concurrency:
+  group: hitel-gallery-fixed-signing
+  cancel-in-progress: false
+jobs:
+  build-test:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 65
+    env:
+      SOURCE_SHA: 777b074ce3dde077acd8c3f71c2a41ef11dd1e82
+      SIGNING_TAG: hitel-gallery-private-debug-signing-v1
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Restore persistent test signing key from private release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          umask 077
+          test "$(gh repo view "$GITHUB_REPOSITORY" --json visibility --jq .visibility)" = PRIVATE
+          mkdir -p "$HOME/.android" evidence
+          keydir=$(mktemp -d)
+          trap 'rm -rf "$keydir"' EXIT
+          if gh release view "$SIGNING_TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>"$keydir/view.err"; then
+            echo "RESTORING_EXISTING_GALLERY_TEST_KEY"
+          else
+            grep -qiE 'release not found|HTTP 404|not found' "$keydir/view.err" || { cat "$keydir/view.err"; exit 1; }
+            # Only this dedicated private CI workflow may bootstrap the test identity.
+            # Never store the keystore in Git history, logs, public repository or APK release.
+            keytool -genkeypair -keystore "$keydir/gallery-debug.keystore" -storetype PKCS12 -storepass android -keypass android -alias androiddebugkey -keyalg RSA -keysize 2048 -validity 10000 -dname 'CN=HITEL Gallery Test,O=HITEL' >/dev/null 2>&1
+            keytool -exportcert -keystore "$keydir/gallery-debug.keystore" -storepass android -alias androiddebugkey 2>/dev/null | sha256sum | cut -d' ' -f1 > "$keydir/gallery-cert.sha256"
+            gh release create "$SIGNING_TAG" "$keydir/gallery-debug.keystore" "$keydir/gallery-cert.sha256" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title 'Private Gallery development signing identity — do not publish' --notes 'PRIVATE development/test signing key backup. Anyone with read access to this private repository can download it. Do not make this repository public. Do not use as production signing key. Never replace or delete this release while in-place APK upgrades are required.' --prerelease
+            rm "$keydir/gallery-debug.keystore" "$keydir/gallery-cert.sha256"
+          fi
+          gh release download "$SIGNING_TAG" --repo "$GITHUB_REPOSITORY" --pattern 'gallery-debug.keystore' --pattern 'gallery-cert.sha256' --dir "$keydir"
+          expected=$(tr -d '[:space:]' < "$keydir/gallery-cert.sha256")
+          [[ "$expected" =~ ^[0-9a-f]{64}$ ]]
+          actual=$(keytool -exportcert -keystore "$keydir/gallery-debug.keystore" -storepass android -alias androiddebugkey 2>/dev/null | sha256sum | cut -d' ' -f1)
+          test "$actual" = "$expected"
+          cp "$keydir/gallery-debug.keystore" "$HOME/.android/debug.keystore"
+          chmod 600 "$HOME/.android/debug.keystore"
+          echo "HITEL_GALLERY_EXPECTED_SHA256=$expected" >> "$GITHUB_ENV"
+          echo "$expected" > evidence/fixed-signer.sha256
+          echo "FIXED_GALLERY_SIGNER_SHA256=$expected"
+      - name: Fetch exact public source and upstream
+        run: |
+          set -euo pipefail
+          mkdir -p evidence dist inputs
+          git init source
+          git -C source remote add origin https://github.com/lyonbegin/hitel-room.git
+          git -C source fetch --depth 1 origin "$SOURCE_SHA"
+          git -C source checkout --detach FETCH_HEAD
+          test "$(git -C source rev-parse HEAD)" = "$SOURCE_SHA"
+          git init upstream
+          git -C upstream remote add origin https://github.com/google-ai-edge/gallery.git
+          git -C upstream fetch --depth 1 origin 9cb31cf47c21b0ed76901ff589a52b509803edfa
+          git -C upstream checkout --detach FETCH_HEAD
+          for script in patch integrate_local_sdk integrate_mobile_actions_local integrate_global_asr integrate_pocket_korean manage_mlkit_sdk; do
+            python3 "source/gallery-xr-supertonic/$script.py" upstream
+          done
+          testdir=upstream/Android/src/app/src/androidTest/java/com/google/ai/edge/gallery/services/tts
+          mkdir -p "$testdir"
+          cp source/gallery-xr-supertonic/PocketKoreanGalleryIntegrationTest.kt "$testdir/"
+          git -C upstream add -N .
+          git -C upstream diff --check
+          git -C upstream diff --stat > evidence/patch-stat.txt
+      - name: Reproduce validated Korean BF16 companion
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq
+          sudo apt-get install -y espeak-ng ffmpeg flatbuffers-compiler
+          python -m pip install 'torch==2.15.0+cpu' 'torchaudio==2.11.1+cpu' --index-url https://download.pytorch.org/whl/cpu
+          python -m pip install 'pocket-tts==4.0.1' 'huggingface_hub==2.5.0' 'numpy==2.4.6'
+          git clone --depth 1 https://github.com/google-ai-edge/LiteRT-LM.git litert
+          git -C litert rev-parse HEAD > evidence/schema-commit.txt
+          python - <<'PY'
+          import pathlib,yaml
+          from huggingface_hub import snapshot_download,hf_hub_download
+          snapshot_download('seastar105/pocket-tts-korean-100m',revision='d5418f368ed97bc982ab80c5b639fe28f280636b',local_dir='inputs',allow_patterns=['korean.yaml','model.safetensors','tokenizer.model'])
+          for name in ['pocket_tts_fr_int8.litertlm','pocket_tts_int8.litertlm']:
+              hf_hub_download('litert-community/pocket-tts',name,revision='bca93d6756489f9403f94d66826cfa65f80023a1',local_dir='inputs')
+          p=pathlib.Path('inputs/korean.yaml')
+          c=yaml.safe_load(p.read_text())
+          c['weights_path']=str(pathlib.Path('inputs/model.safetensors').resolve())
+          c['weights_path_without_voice_cloning']=c['weights_path']
+          c['flow_lm']['lookup_table']['tokenizer_path']=str(pathlib.Path('inputs/tokenizer.model').resolve())
+          p.write_text(yaml.safe_dump(c))
+          PY
+          espeak-ng -v en-us -s 145 -w inputs/test-raw.wav "This is a synthetic machine voice for the speech synthesis compatibility test. No real speaker is being imitated."
+          ffmpeg -loglevel error -i inputs/test-raw.wav -ar 24000 -ac 1 inputs/test-voice.wav
+          python source/gallery-xr-supertonic/probe_korean_pocket_voice.py --config inputs/korean.yaml --voice inputs/test-voice.wav --output inputs/voices | tee evidence/voice-reference.log
+          python source/gallery-xr-supertonic/convert_korean_pocket_tts.py --reference inputs/pocket_tts_fr_int8.litertlm --checkpoint inputs/model.safetensors --storage16 bf16 --out inputs/weights | tee evidence/weight-conversion.log
+          echo 'a674093429e1037fdedd8b8e1231d42e3f0329f4227f24566b98b7e833d6e452  inputs/weights/pocket_tts_weights_ko.bin' | sha256sum -c -
+          python - <<'PY'
+          import pathlib,numpy as np
+          p=pathlib.Path('inputs/voices/layer-kv-time.pktv')
+          b=p.read_bytes();x=np.frombuffer(b[8:],dtype='<f2').astype('<f4').view('<u4')
+          c=((x+0x7fff+((x>>16)&1))>>16).astype('<u2')
+          p.with_suffix('.bf16').write_bytes(b[:8]+c.tobytes())
+          PY
+          assets=upstream/Android/src/app/src/main/assets/hitel
+          mkdir -p "$assets"
+          python source/gallery-xr-supertonic/pack_korean_pocket_tts.py --reference inputs/pocket_tts_fr_int8.litertlm --schema litert/schema/core/litertlm_header_schema.fbs --weights inputs/weights/pocket_tts_weights_ko.bin --tokenizer inputs/tokenizer.model --voice inputs/voices/layer-kv-time.bf16 --out "$assets/pocket_tts_ko_int8.litertlm" --mode standalone-alias
+          mv "$assets/pocket_tts_ko_int8.sections.json" evidence/
+          sha256sum "$assets/pocket_tts_ko_int8.litertlm" | cut -d' ' -f1 > "$assets/pocket_tts_ko_int8.sha256"
+          cp "$assets/pocket_tts_ko_int8.sha256" evidence/
+      - name: Android dependencies
+        run: |
+          set -euo pipefail
+          mkdir -p upstream/Android/src/app/libs
+          aar=upstream/Android/src/app/libs/sherpa-onnx-2.0.3.aar
+          curl -fL --retry 3 https://github.com/k2-fsa/sherpa-onnx/releases/download/v2.0.3/sherpa-onnx-2.0.3.aar -o "$aar"
+          echo "4c766e2e74c9d33d595338c21fe3b305c73ba45d47e96a235675c33142a2ec50  $aar" | sha256sum -c -
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-37.0" "build-tools;36.0.0"
+      - name: Compile with persistent signing key
+        working-directory: upstream/Android/src
+        run: |
+          set -euo pipefail
+          ./gradlew :app:assembleDebug :app:assembleDebugAndroidTest --no-daemon --max-workers=2 --stacktrace 2>&1 | tee ../../../evidence/build.txt
+          cp "$(find app/build/outputs/apk/debug -name '*.apk' -print -quit)" ../../../dist/HITEL_Gallery_Pocket_Korean_100M.apk
+          cp "$(find app/build/outputs/apk/androidTest -name '*.apk' -print -quit)" ../../../dist/gallery-instrumentation.apk
+      - name: Verify APK signer and packaged Korean model
+        run: |
+          set -euo pipefail
+          apk=dist/HITEL_Gallery_Pocket_Korean_100M.apk
+          "$ANDROID_HOME/build-tools/36.0.0/apksigner" verify --verbose --print-certs "$apk" | tee evidence/signature.txt
+          actual=$(sed -n 's/^Signer #1 certificate SHA-256 digest: //p' evidence/signature.txt)
+          test "$actual" = "$HITEL_GALLERY_EXPECTED_SHA256"
+          "$ANDROID_HOME/build-tools/36.0.0/aapt2" dump badging "$apk" > evidence/badging.txt
+          grep -F "package: name='com.google.aiedge.gallery'" evidence/badging.txt
+          unzip -p "$apk" assets/hitel/pocket_tts_ko_int8.litertlm | sha256sum | cut -d' ' -f1 > evidence/apk-model.sha256
+          cmp evidence/apk-model.sha256 evidence/pocket_tts_ko_int8.sha256
+          (cd dist && sha256sum HITEL_Gallery_Pocket_Korean_100M.apk > SHA256SUMS.txt)
+      - name: KVM
+        run: sudo chmod a+rw /dev/kvm
+      - name: Test actual Gallery language routing
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 35
+          target: google_apis_playstore
+          arch: x86_64
+          profile: pixel_6
+          cores: 4
+          ram-size: 6144M
+          disk-size: 8G
+          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -no-boot-anim
+          emulator-boot-timeout: 600
+          script: |
+            set -e
+            adb install -r dist/HITEL_Gallery_Pocket_Korean_100M.apk
+            adb install -r -t dist/gallery-instrumentation.apk
+            adb shell run-as com.google.aiedge.gallery mkdir -p files/pocketprobe/baseline
+            adb push inputs/pocket_tts_int8.litertlm /data/local/tmp/pocket-probe.litertlm
+            adb shell "run-as com.google.aiedge.gallery cp /data/local/tmp/pocket-probe.litertlm files/pocketprobe/baseline/pocket_tts_int8.litertlm"
+            adb shell rm /data/local/tmp/pocket-probe.litertlm
+            adb shell "run-as com.google.aiedge.gallery stat -c %s files/pocketprobe/baseline/pocket_tts_int8.litertlm" | tee evidence/device-model-size.txt
+            grep -F 760061960 evidence/device-model-size.txt
+            adb logcat -c
+            adb shell am instrument -w -r -e class com.google.ai.edge.gallery.services.tts.PocketKoreanGalleryIntegrationTest com.google.aiedge.gallery.test/androidx.test.runner.AndroidJUnitRunner | tee evidence/instrumentation.txt
+            adb logcat -d > evidence/logcat.txt
+            grep -F 'OK (1 test)' evidence/instrumentation.txt
+            grep -F 'GALLERY_POCKET_PCM_PASS locale=ko-KR' evidence/logcat.txt
+            adb exec-out run-as com.google.aiedge.gallery cat files/pocketprobe/gallery-1.pcm > evidence/gallery-korean.pcm
+      - name: Independent Korean speech recognition gate
+        run: |
+          set -euo pipefail
+          python -m pip install faster-whisper
+          python - <<'PY'
+          import wave, pathlib, json
+          from faster_whisper import WhisperModel
+          p=pathlib.Path('evidence/gallery-korean.pcm')
+          with wave.open('evidence/gallery-korean.wav','wb') as f:
+              f.setnchannels(1);f.setsampwidth(2);f.setframerate(24000);f.writeframes(p.read_bytes())
+          model=WhisperModel('small',device='cpu',compute_type='int8',cpu_threads=4)
+          segments,_=model.transcribe('evidence/gallery-korean.wav',language='ko',beam_size=5,condition_on_previous_text=False,vad_filter=False,temperature=0)
+          text=''.join(s.text for s in segments).strip()
+          norm=lambda s: ''.join(c for c in s if c.isalnum())
+          expected='안녕하세요. 한국어 음성 합성 시험입니다.'
+          pathlib.Path('evidence/gallery-korean-asr.json').write_text(json.dumps({'expected':expected,'transcript':text},ensure_ascii=False))
+          print('ANDROID_KOREAN_TRANSCRIPT',text)
+          assert norm(text)==norm(expected),text
+          PY
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: gallery-pocket-korean-build-evidence
+          path: evidence/
+      - name: Publish final signed test APK (private repository)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          test "$(gh repo view "$GITHUB_REPOSITORY" --json visibility --jq .visibility)" = PRIVATE
+          gh release create "hitel-gallery-pocket-ko-$GITHUB_RUN_ID" dist/HITEL_Gallery_Pocket_Korean_100M.apk dist/SHA256SUMS.txt evidence/signature.txt evidence/gallery-korean-asr.json --target "$GITHUB_SHA" --title "HITEL Gallery Pocket TTS Korean 100M" --notes "Existing seven-language model is unchanged. Korean companion uses the existing MediaPipe TTS engine. Gallery Android x86_64 English-Korean-English PCM and Korean independent ASR passed. ARM64 physical device pending. Fixed development signer SHA256: $HITEL_GALLERY_EXPECTED_SHA256. First migration from an unmatched old debug signature may need a one-time reinstall; subsequent releases use this same signer." --prerelease
+      - name: Clean temporary signing material
+        if: always()
+        run: rm -f "$HOME/.android/debug.keystore"
