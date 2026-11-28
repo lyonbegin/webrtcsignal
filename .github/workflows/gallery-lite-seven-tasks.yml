@@ -12,7 +12,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     env:
-      SOURCE_SHA: 420e6fecc4f4033333c9934acc0925e4c6c040c8
+      SOURCE_SHA: 828f8f30347014b87d40bad91874bbb5c75ce950
       SIGNING_TAG: hitel-gallery-private-debug-signing-v1
       BASELINE_TAG: hitel-gallery-supertonic-hud-na-46173438124
     steps:
