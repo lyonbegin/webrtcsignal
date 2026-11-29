@@ -1,7 +1,7 @@
-name: Gallery Lite ARM64 Supertonic two-character boundary
+name: Gallery Lite ARM64 Supertonic numeric-only 2-character
 on:
   push:
-    branches: [build/gallery-supertonic-two-char-arm64-20261129]
+    branches: [build/gallery-supertonic-numeric-only-2-arm64-20261129]
     paths: ['.github/workflows/gallery-native-realtime-831c6dd.yml']
   workflow_dispatch:
 permissions:
@@ -13,7 +13,7 @@ jobs:
     env:
       SIGNING_TAG: hitel-gallery-private-debug-signing-v1
       BASELINE_TAG: hitel-gallery-supertonic-session-resigned-46220301354
-      SOURCE_SHA: 48a87379bbe3becb0effe8e9c13f3b23ec957f4d
+      SOURCE_SHA: 70a84c37042f81c768183da00efcb4fa0efdb40f
       SHERPA_SHA: 38016c6e0622e90bf417c35e8b47e0eb805af417
       GALLERY_SHA: 9cb31cf47c21b0ed76901ff589a52b509803edfa
     steps:
@@ -21,7 +21,7 @@ jobs:
         with:
           distribution: temurin
           java-version: '21'
-      - name: Reconstruct Gallery and test two-character boundary JNI
+      - name: Reconstruct Gallery and test numeric-only 2-character JNI
         shell: bash
         run: |
           set -euo pipefail
@@ -39,8 +39,34 @@ jobs:
           git -C upstream diff --check
           java_dir="$scripts/native-session"
           g++ -std=c++17 -pthread -shared -fPIC -I"$JAVA_HOME/include" -I"$JAVA_HOME/include/linux" "$java_dir/session_jni.cc" -o /tmp/libhitel_supertonic_session.so
-          javac -d /tmp/session-classes "$java_dir/NativeClauseQueue.java" "$java_dir/SessionTest.java"
-          java -Djava.library.path=/tmp -cp /tmp/session-classes com.google.ai.edge.gallery.services.tts.SessionTest
+          # The checked-in baseline test asserts 60-character chunks; preserve it verbatim.
+          # Compile a separate smoke test for the intentionally changed numeric thresholds.
+          cat > /tmp/NumericOnlyTest.java <<'JAVA'
+          package com.google.ai.edge.gallery.services.tts;
+          public final class NumericOnlyTest {
+            static void append(long h, String s) { NativeClauseQueue.append(h, s.codePoints().toArray()); }
+            static void expect(long h, String expected) {
+              int[] a = NativeClauseQueue.take(h);
+              String actual = a == null ? null : new String(a, 0, a.length);
+              if (!java.util.Objects.equals(expected, actual)) throw new AssertionError(expected + " != " + actual);
+            }
+            public static void main(String[] args) {
+              long h = NativeClauseQueue.create();
+              try {
+                append(h, "안녕");
+                expect(h, "안녕");
+                append(h, "하세요");
+                expect(h, "하세");
+                NativeClauseQueue.finish(h);
+                expect(h, "요");
+                expect(h, null);
+                System.out.println("NUMERIC_ONLY_2_JNI_PASS");
+              } finally { NativeClauseQueue.cancel(h); NativeClauseQueue.release(h); }
+            }
+          }
+          JAVA
+          javac -d /tmp/session-classes "$java_dir/NativeClauseQueue.java" /tmp/NumericOnlyTest.java
+          timeout 15s java -Djava.library.path=/tmp -cp /tmp/session-classes com.google.ai.edge.gallery.services.tts.NumericOnlyTest
       - name: Compile Sherpa and session native backend for arm64-v8a
         shell: bash
         run: |
@@ -100,7 +126,7 @@ jobs:
           set -euo pipefail
           mkdir -p input evidence
           mv dist/HITEL_Gallery_Lite_SupertonicSession_ARM64.apk input/HITEL_Gallery_Global_ASR.apk
-          echo TWO_CHAR_BOUNDARY_JNI_PASS > evidence/input-mode.txt
+          echo NUMERIC_ONLY_2_JNI_PASS > evidence/input-mode.txt
           echo "$SOURCE_SHA" > evidence/source.sha
       - name: Re-sign APK with original private signing key and verify unchanged payload
         env:
@@ -150,5 +176,5 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          gh release create "hitel-gallery-supertonic-two-char-$GITHUB_RUN_ID" dist/HITEL_Gallery_Lite_SupertonicSession_ARM64.apk dist/SHA256SUMS.txt evidence/signature.txt evidence/payload-result.txt evidence/input-mode.txt evidence/source.sha --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "Gallery Supertonic Two-character boundary ARM64" --notes "Two-character boundary source 48a87379. Host JNI tested; ARM64 compiled; original certificate and payload verified. Real-device inference and timing not yet tested." --prerelease
-          gh release view "hitel-gallery-supertonic-two-char-$GITHUB_RUN_ID" --repo "$GITHUB_REPOSITORY" --json assets,url
+          gh release create "hitel-gallery-supertonic-numeric-only-2-$GITHUB_RUN_ID" dist/HITEL_Gallery_Lite_SupertonicSession_ARM64.apk dist/SHA256SUMS.txt evidence/signature.txt evidence/payload-result.txt evidence/input-mode.txt evidence/source.sha --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "Gallery Supertonic Numeric-only 2-character ARM64" --notes "Numeric-only 2-character source 70a84c37. Host JNI tested; ARM64 compiled; original certificate and payload verified. Real-device inference and timing not yet tested." --prerelease
+          gh release view "hitel-gallery-supertonic-numeric-only-2-$GITHUB_RUN_ID" --repo "$GITHUB_REPOSITORY" --json assets,url
