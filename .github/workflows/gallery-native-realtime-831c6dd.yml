@@ -163,6 +163,12 @@ jobs:
         run: |
           set -euo pipefail
           echo 'ARM64_NATIVE_COMPILED; APK_SIGNED_AND_PAYLOAD_VERIFIED; REAL_DEVICE_INFERENCE_NOT_TESTED' > evidence/result.txt
-          cp cleanup/deleted.tsv evidence/failed-artifacts-deleted.tsv
-          cp cleanup/errors.tsv evidence/cleanup-errors.tsv
-          gh release create "hitel-gallery-native-realtime-arm64-$GITHUB_RUN_ID" dist/*.apk dist/SHA256SUMS.txt evidence/native-changes.json evidence/signature.txt evidence/result.txt evidence/payload-result.txt evidence/failed-artifacts-deleted.tsv evidence/cleanup-errors.tsv --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "HITEL Gallery ARM64 native realtime candidate" --notes "ARM64-v8a only rebuilt; all other ABI and app payload entries unchanged. Physical Android inference and playback not yet verified." --prerelease
+          { printf 'artifact_id\trun_id\tbytes\tname\n'; cat cleanup/deleted.tsv; } > evidence/failed-artifacts-deleted.tsv
+          { printf 'id\terror\n'; cat cleanup/errors.tsv; } > evidence/cleanup-errors.tsv
+          tag="hitel-gallery-native-realtime-arm64-$GITHUB_RUN_ID"
+          gh release create "$tag" dist/*.apk dist/SHA256SUMS.txt --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "HITEL Gallery ARM64 native realtime candidate" --notes "ARM64-v8a only rebuilt; all other ABI and app payload entries unchanged. Physical Android inference and playback not yet verified." --prerelease
+          gh release view "$tag" --repo "$GITHUB_REPOSITORY" --json assets --jq '.assets[] | [.name,.size] | @tsv'
+          for f in evidence/native-changes.json evidence/signature.txt evidence/result.txt evidence/payload-result.txt evidence/failed-artifacts-deleted.tsv evidence/cleanup-errors.tsv; do
+            test -s "$f"
+            gh release upload "$tag" "$f" --clobber --repo "$GITHUB_REPOSITORY"
+          done
