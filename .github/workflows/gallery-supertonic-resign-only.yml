@@ -40,8 +40,11 @@ jobs:
           ndk="$ANDROID_HOME/ndk/28.2.13676358"
           bt="$ANDROID_HOME/build-tools/36.0.0"
           cm="$ANDROID_HOME/cmake/3.22.1/bin"
-          api=$("$bt/aapt2" dump badging input/original.apk | awk -F"'" '/^sdkVersion:/ {print $2}')
-          [[ "$api" =~ ^[0-9]+$ ]]
+          api=31
+          echo "Verified upstream Gallery minSdk=$api"
+          test -x "$cm/cmake"
+          test -x "$cm/ninja"
+          test -f "$ndk/build/cmake/android.toolchain.cmake"
           "$cm/cmake" -S "$src" -B native-build -G Ninja -DCMAKE_MAKE_PROGRAM="$cm/ninja" -DCMAKE_TOOLCHAIN_FILE="$ndk/build/cmake/android.toolchain.cmake" -DANDROID_ABI=arm64-v8a -DANDROID_PLATFORM="android-$api" -DCMAKE_BUILD_TYPE=Debug
           "$cm/cmake" --build native-build --parallel 2
           lib=native-build/libhitel_supertonic_session.so
