@@ -1,7 +1,7 @@
-name: Gallery Supertonic - existing APK fixed signature only
+name: Gallery Supertonic - numeric-only native rebuild 15 40 8
 on:
   push:
-    branches: [build/gallery-supertonic-session-resign-20261129]
+    branches: [build/gallery-supertonic-numeric-15-40-8-fast-arm64-20261129]
     paths: ['.github/workflows/gallery-supertonic-resign-only.yml']
   workflow_dispatch:
 permissions:
@@ -12,27 +12,68 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     env:
-      SOURCE_SHA: 0d99eeab752b7688daa32ca132c74bbdac8069e2
+      SOURCE_SHA: 80d9ee1a8635417d416fa05305d3c49922798215
       SIGNING_TAG: hitel-gallery-private-debug-signing-v1
-      BASELINE_TAG: hitel-gallery-native-realtime-arm64-46212971865
+      BASELINE_TAG: hitel-gallery-supertonic-session-resigned-46220301354
     steps:
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
           java-version: '21'
-      - name: Retrieve exact already tested APK or rebuild unchanged pinned source
+      - name: Compile only changed native session library and patch original APK
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
           mkdir -p input dist evidence
-          gh release download hitel-gallery-reply-session-compile-46217567711 --repo "$GITHUB_REPOSITORY" --pattern HITEL_Gallery_Lite_SupertonicSession_ARM64.apk --dir input
-          mv input/HITEL_Gallery_Lite_SupertonicSession_ARM64.apk input/HITEL_Gallery_Global_ASR.apk
-          echo '23eeb7bb9aced923a5ef3949738064b948f9800a4623dc3ac1c0f8a01aabde87  input/HITEL_Gallery_Global_ASR.apk' | sha256sum -c -
-          echo EXACT_SESSION_APK_REUSED | tee evidence/input-mode.txt
-          test -s input/HITEL_Gallery_Global_ASR.apk
-          sha256sum input/HITEL_Gallery_Global_ASR.apk > evidence/input.sha256
+          gh release download "$BASELINE_TAG" --repo "$GITHUB_REPOSITORY" --pattern HITEL_Gallery_Lite_SupertonicSession_ARM64.apk --dir input
+          mv input/HITEL_Gallery_Lite_SupertonicSession_ARM64.apk input/original.apk
+          echo '196c2d6717b7a4df7f9f4c96c6eec2f3b85d8bffff3ba5276bf8a3c6bbd21809  input/original.apk' | sha256sum -c -
+          git init -q source
+          git -C source fetch --depth=1 https://github.com/lyonbegin/hitel-room.git "$SOURCE_SHA"
+          git -C source checkout -q --detach FETCH_HEAD
+          test "$(git -C source rev-parse HEAD)" = "$SOURCE_SHA"
+          src=source/gallery-xr-supertonic/native-session
+          grep -F 'size_t target = emitted_ ? 40 : 15;' "$src/ClauseQueue.h"
+          grep -F 'size_t floor = emitted_ ? 7 : 0;' "$src/ClauseQueue.h"
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "ndk;28.2.13676358" "build-tools;36.0.0" "cmake;3.22.1"
+          ndk="$ANDROID_HOME/ndk/28.2.13676358"
+          bt="$ANDROID_HOME/build-tools/36.0.0"
+          cm="$ANDROID_HOME/cmake/3.22.1/bin"
+          api=$("$bt/aapt2" dump badging input/original.apk | awk -F"'" '/^sdkVersion:/ {print $2}')
+          [[ "$api" =~ ^[0-9]+$ ]]
+          "$cm/cmake" -S "$src" -B native-build -G Ninja -DCMAKE_MAKE_PROGRAM="$cm/ninja" -DCMAKE_TOOLCHAIN_FILE="$ndk/build/cmake/android.toolchain.cmake" -DANDROID_ABI=arm64-v8a -DANDROID_PLATFORM="android-$api" -DCMAKE_BUILD_TYPE=Debug
+          "$cm/cmake" --build native-build --parallel 2
+          lib=native-build/libhitel_supertonic_session.so
+          test -s "$lib"
+          unzip -p input/original.apk lib/arm64-v8a/libhitel_supertonic_session.so > input/original.so
+          readelf="$ndk/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-readelf"
+          "$readelf" -h "$lib" | grep AArch64
+          for item in input/original.so "$lib"; do
+            "$readelf" -d "$item" | grep NEEDED | awk -F'[][]' '{print $2}' | sort > "$item.needed"
+            "$readelf" --dyn-syms --wide "$item" | awk '$NF ~ /^Java_com_google_ai_edge_gallery_services_tts_NativeClauseQueue_/ {print $NF}' | sort > "$item.exports"
+            test -s "$item.exports"
+          done
+          diff -u input/original.so.needed "$lib.needed"
+          diff -u input/original.so.exports "$lib.exports"
+          python3 - "$lib" <<'PY'
+          import sys, zipfile, pathlib
+          lib = pathlib.Path(sys.argv[1]).read_bytes()
+          name = 'lib/arm64-v8a/libhitel_supertonic_session.so'
+          with zipfile.ZipFile('input/original.apk') as a, zipfile.ZipFile('input/unaligned.apk','w') as b:
+              assert a.namelist().count(name)==1
+              assert all(n.startswith('lib/arm64-v8a/') for n in a.namelist() if n.startswith('lib/') and not n.endswith('/'))
+              for info in a.infolist():
+                  u=info.filename.upper()
+                  if u.startswith('META-INF/') and (u.endswith(('.SF','.RSA','.DSA','.EC')) or u=='META-INF/MANIFEST.MF'):
+                      continue
+                  data=lib if info.filename==name else a.read(info)
+                  b.writestr(info,data)
+          PY
+          "$bt/zipalign" -P 16 -f 4 input/unaligned.apk input/HITEL_Gallery_Global_ASR.apk
+          "$bt/zipalign" -c -P 16 4 input/HITEL_Gallery_Global_ASR.apk
           echo "$SOURCE_SHA" > evidence/source.sha
+          echo NUMERIC_ONLY_15_40_8_NATIVE_REBUILD > evidence/input-mode.txt
       - name: Re-sign APK with original private signing key and verify unchanged payload
         env:
           GH_TOKEN: ${{ github.token }}
@@ -67,10 +108,12 @@ jobs:
                           continue
                       result[n]=hashlib.sha256(z.read(n)).hexdigest()
                   return result
-          a=payload('input/HITEL_Gallery_Global_ASR.apk')
+          a=payload('input/original.apk')
           b=payload('dist/HITEL_Gallery_Lite_SupertonicSession_ARM64.apk')
-          assert a==b, 'APK payload changed'
-          pathlib.Path('evidence/payload-result.txt').write_text(f'UNCHANGED_APK_PAYLOAD_PASS entries={len(a)}\n')
+          assert a.keys()==b.keys(), 'APK entry list changed'
+          changed=[n for n in a if a[n]!=b[n]]
+          assert changed==['lib/arm64-v8a/libhitel_supertonic_session.so'], changed
+          pathlib.Path('evidence/payload-result.txt').write_text(f'SINGLE_NATIVE_LIBRARY_REPLACEMENT_PASS entries={len(a)}\n')
           print('UNCHANGED_APK_PAYLOAD_PASS',len(a))
           PY
           "$ANDROID_HOME/build-tools/36.0.0/aapt2" dump badging dist/HITEL_Gallery_Lite_SupertonicSession_ARM64.apk > evidence/badging.txt
@@ -81,5 +124,5 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          gh release create "hitel-gallery-supertonic-session-resigned-$GITHUB_RUN_ID" dist/HITEL_Gallery_Lite_SupertonicSession_ARM64.apk dist/SHA256SUMS.txt evidence/signature.txt evidence/payload-result.txt evidence/input-mode.txt evidence/source.sha --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "Gallery Supertonic Realtime - signature only" --notes "Exact ARM64 reply-session APK from successful run 46217567711. Existing persistent Gallery signing identity; APK payload verified unchanged by re-signing. No model or source modifications." --prerelease
-          gh release view "hitel-gallery-supertonic-session-resigned-$GITHUB_RUN_ID" --repo "$GITHUB_REPOSITORY" --json assets,url
+          gh release create "hitel-gallery-supertonic-numeric-15-40-8-fast-$GITHUB_RUN_ID" dist/HITEL_Gallery_Lite_SupertonicSession_ARM64.apk dist/SHA256SUMS.txt evidence/signature.txt evidence/payload-result.txt evidence/input-mode.txt evidence/source.sha --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "Gallery Supertonic 15/40/8 - single native library" --notes "Original approved APK from run 46220301354; only native session library rebuilt from 80d9ee1a. All other non-signature payload entries verified identical. Original signing identity." --prerelease
+          gh release view "hitel-gallery-supertonic-numeric-15-40-8-fast-$GITHUB_RUN_ID" --repo "$GITHUB_REPOSITORY" --json assets,url
