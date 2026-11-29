@@ -1,7 +1,7 @@
-name: Gallery Supertonic HUD incremental and mixed-mode fixed signature
+name: Gallery PCM release trace (log only)
 on:
   push:
-    branches: [build/gallery-supertonic-hud-na-20261129]
+    branches: [build/gallery-pcm-release-trace-20261129]
     paths: ['.github/workflows/gallery-supertonic-hud-na.yml']
   workflow_dispatch:
 permissions:
@@ -12,9 +12,9 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     env:
-      SOURCE_SHA: 18467b9d9fbe9d6eda9137e1c329e783182cae90
+      SOURCE_SHA: f8d82fb08817cc4abca02f3e2c85912c86010332
       SIGNING_TAG: hitel-gallery-private-debug-signing-v1
-      BASELINE_TAG: hitel-gallery-supertonic-resigned-46166329864
+      BASELINE_TAG: hitel-gallery-supertonic-hud-na-46173438124
     steps:
       - uses: actions/setup-java@v4
         with:
@@ -148,8 +148,8 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          gh release create "hitel-gallery-supertonic-hud-na-$GITHUB_RUN_ID" dist/HITEL_Gallery_Supertonic_Realtime.apk dist/SHA256SUMS.txt evidence/signature.txt evidence/upgrade-result.txt evidence/result.txt evidence/source.sha evidence/ko-KR.wav evidence/en-US.wav evidence/na.wav evidence/incremental.wav evidence/logcat.txt --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "Gallery Supertonic HUD incremental NA only" --notes "Existing fixed signature and package; HUD snapshot input without reply-tag or length threshold; native mixed mode only. Emulator upgrade and native PCM tests. Full live LLM UI-to-speaker timing requires device verification." --prerelease
-          gh release view "hitel-gallery-supertonic-hud-na-$GITHUB_RUN_ID" --repo "$GITHUB_REPOSITORY" --json assets,url
+          gh release create "hitel-gallery-pcm-release-trace-$GITHUB_RUN_ID" dist/HITEL_Gallery_Supertonic_Realtime.apk dist/SHA256SUMS.txt evidence/signature.txt evidence/upgrade-result.txt evidence/result.txt evidence/source.sha evidence/ko-KR.wav evidence/en-US.wav evidence/na.wav evidence/incremental.wav evidence/logcat.txt --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "Gallery PCM release trace - log only" --notes "Pinned user-approved main baseline plus diagnostic log statements only. Original package and signing certificate verified. Emulator upgrade and native PCM tests; live XR LLM-to-speaker trace requires device verification." --prerelease
+          gh release view "hitel-gallery-pcm-release-trace-$GITHUB_RUN_ID" --repo "$GITHUB_REPOSITORY" --json assets,url
       - name: Print failed verification evidence
         if: failure()
         run: |
