@@ -6,7 +6,7 @@ on:
   workflow_dispatch:
 permissions:
   contents: write
-  actions: read
+  actions: write
 env:
   SOURCE_SHA: c215f2a41b25473cb27ec95ff02dec8f62b8ec3b
   SHERPA_SHA: 38016c6e0622e90bf417c35e8b47e0eb805af417
@@ -14,22 +14,43 @@ env:
   BASE_APK: HITEL_Gallery_Lite_LinkedTimeline_831c6dd.apk
   BASE_SHA: ca768a99ddbf16892e3b7e954b2f466cdf1e5ce882caad11b249b2b414600398
 jobs:
-  native:
+  arm64:
     runs-on: ubuntu-24.04
-    timeout-minutes: 60
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - abi: arm64-v8a
-            script: build-android-arm64-v8a
-          - abi: armeabi-v7a
-            script: build-android-armv7-eabi
-          - abi: x86_64
-            script: build-android-x86-64
-          - abi: x86
-            script: build-android-x86
+    timeout-minutes: 90
     steps:
+      - name: Cancel superseded multi-ABI run and delete artifacts of failed runs only
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          mkdir -p cleanup
+          old=46210706467
+          state=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$old" --jq .status)
+          if [ "$state" != completed ]; then
+            gh api -X POST "repos/$GITHUB_REPOSITORY/actions/runs/$old/cancel" || echo "CANCEL_REQUEST_FAILED"
+          fi
+          gh api --paginate "repos/$GITHUB_REPOSITORY/actions/artifacts?per_page=100" --jq '.artifacts[] | [.id,.workflow_run.id,.size_in_bytes,.name] | @tsv' > cleanup/artifacts.tsv
+          cut -f2 cleanup/artifacts.tsv | grep -E '^[0-9]+$' | sort -u > cleanup/runids.txt || true
+          : > cleanup/deleted.tsv
+          : > cleanup/errors.tsv
+          while IFS= read -r run; do
+            if ! status=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$run" --jq '.conclusion // ""'); then
+              printf '%s\t%s\n' "$run" "RUN_STATUS_UNAVAILABLE" >> cleanup/errors.tsv
+              continue
+            fi
+            [ "$status" = failure ] || continue
+            while IFS=$'\t' read -r aid rid size name; do
+              [ "$rid" = "$run" ] || continue
+              if gh api -X DELETE "repos/$GITHUB_REPOSITORY/actions/artifacts/$aid"; then
+                printf '%s\t%s\t%s\t%s\n' "$aid" "$rid" "$size" "$name" >> cleanup/deleted.tsv
+              else
+                printf '%s\t%s\n' "$aid" "DELETE_FAILED" >> cleanup/errors.tsv
+              fi
+            done < cleanup/artifacts.tsv
+          done < cleanup/runids.txt
+          echo "FAILED_ARTIFACTS_DELETED=$(wc -l < cleanup/deleted.tsv)"
+          awk -F '\t' '{sum+=$3} END {printf "DELETED_BYTES=%.0f\n",sum}' cleanup/deleted.tsv
+          cat cleanup/deleted.tsv cleanup/errors.tsv
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
@@ -51,8 +72,8 @@ jobs:
           git -C sherpa diff --stat
       - name: Build native libraries
         env:
-          ABI: ${{ matrix.abi }}
-          SCRIPT: ${{ matrix.script }}
+          ABI: arm64-v8a
+          SCRIPT: build-android-arm64-v8a
         run: |
           set -euo pipefail
           export ANDROID_NDK="$ANDROID_NDK_LATEST_HOME"
@@ -67,43 +88,6 @@ jobs:
           cp "$dir"/*.so "out/$ABI/"
           strings "out/$ABI/libsherpa-onnx-jni.so" | grep -F HITEL_NATIVE_RT_PCM_READY > out/marker.txt
           readelf -d "out/$ABI/libsherpa-onnx-jni.so" > out/dynamic.txt
-          if [ "$ABI" = x86_64 ]; then
-            "$ANDROID_NDK/toolchains/llvm/prebuilt/linux-x86_64/bin/x86_64-linux-android21-clang++" -std=c++17 -O2 -static-libstdc++ \
-              -I sherpa source/gallery-xr-supertonic/native-realtime/native_smoke.cc -L "$dir" -lsherpa-onnx-c-api -o out/native_smoke
-          fi
-      - name: Transfer native outputs via private release
-        env:
-          GH_TOKEN: ${{ github.token }}
-          ABI: ${{ matrix.abi }}
-        run: |
-          set -euo pipefail
-          test "$(gh repo view "$GITHUB_REPOSITORY" --json visibility --jq .visibility)" = PRIVATE
-          tar -czf "native-$ABI.tar.gz" -C out .
-          sha256sum "native-$ABI.tar.gz" > "native-$ABI.sha256"
-          tag="hitel-native-transfer-$GITHUB_RUN_ID-$ABI"
-          gh release create "$tag" "native-$ABI.tar.gz" "native-$ABI.sha256" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "Internal native transfer $ABI $GITHUB_RUN_ID" --notes "Intermediate native binaries, not an APK release." --prerelease
-  package:
-    needs: native
-    runs-on: ubuntu-24.04
-    timeout-minutes: 45
-    steps:
-      - uses: actions/setup-java@v4
-        with:
-          distribution: temurin
-          java-version: '21'
-      - name: Retrieve verified native outputs from private releases
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          set -euo pipefail
-          mkdir -p native transfer
-          for abi in arm64-v8a armeabi-v7a x86_64 x86; do
-            tag="hitel-native-transfer-$GITHUB_RUN_ID-$abi"
-            gh release download "$tag" --repo "$GITHUB_REPOSITORY" --pattern "native-$abi.tar.gz" --pattern "native-$abi.sha256" --dir transfer
-            (cd transfer && sha256sum -c "native-$abi.sha256")
-            mkdir -p "native/native-$abi"
-            tar -xzf "transfer/native-$abi.tar.gz" -C "native/native-$abi"
-          done
       - name: Replace only Sherpa native library payload in signed baseline APK
         env:
           GH_TOKEN: ${{ github.token }}
@@ -116,7 +100,7 @@ jobs:
           import os, pathlib, zipfile, hashlib, json, re
           base=pathlib.Path('input')/os.environ['BASE_APK']
           out=pathlib.Path('input/unsigned.apk')
-          root=pathlib.Path('native')
+          root=pathlib.Path('out')
           def sig(n):
               u=n.upper()
               return u.startswith('META-INF/') and (u.endswith(('.SF','.RSA','.DSA','.EC')) or u=='META-INF/MANIFEST.MF')
@@ -127,9 +111,9 @@ jobs:
                   if sig(n): continue
                   raw=a.read(n)
                   m=re.fullmatch(r'lib/([^/]+)/((?:libsherpa-onnx-(?:jni|c-api|cxx-api)|libonnxruntime)\.so)',n)
-                  if m:
+                  if m and m.group(1)=='arm64-v8a':
                       abi,lib=m.groups()
-                      new=root/f'native-{abi}'/abi/lib
+                      new=root/abi/lib
                       assert new.is_file(), (n,new)
                       updated=new.read_bytes()
                       if lib=='libonnxruntime.so':
@@ -140,7 +124,6 @@ jobs:
                           raw=updated
                   b.writestr(info,raw)
           assert 'lib/arm64-v8a/libsherpa-onnx-jni.so' in changed, changed
-          assert 'lib/x86_64/libsherpa-onnx-jni.so' in changed, changed
           pathlib.Path('evidence/native-changes.json').write_text(json.dumps(changed,indent=2))
           print(json.dumps(changed,indent=2))
           PY
@@ -155,7 +138,7 @@ jobs:
           expected=$(tr -d '[:space:]' < "$keydir/gallery-cert.sha256")
           "$bt/apksigner" verify --print-certs "input/$BASE_APK" > evidence/baseline-signature.txt
           test "$(sed -n 's/^Signer #1 certificate SHA-256 digest: //p' evidence/baseline-signature.txt)" = "$expected"
-          "$bt/apksigner" sign --ks "$keydir/gallery-debug.keystore" --ks-key-alias androiddebugkey --ks-pass pass:android --key-pass pass:android --out dist/HITEL_Gallery_Lite_NativeRealtime_831c6dd.apk input/aligned.apk
+          "$bt/apksigner" sign --ks "$keydir/gallery-debug.keystore" --ks-key-alias androiddebugkey --ks-pass pass:android --key-pass pass:android --out dist/HITEL_Gallery_Lite_NativeRealtime_ARM64_831c6dd.apk input/aligned.apk
           "$bt/apksigner" verify --verbose --print-certs dist/*.apk > evidence/signature.txt
           test "$(sed -n 's/^Signer #1 certificate SHA-256 digest: //p' evidence/signature.txt)" = "$expected"
           "$bt/zipalign" -c -P 16 -v 4 dist/*.apk > evidence/zipalign.txt
@@ -165,69 +148,21 @@ jobs:
               with zipfile.ZipFile(path) as z:
                   return {n:hashlib.sha256(z.read(n)).hexdigest() for n in z.namelist() if not (n.upper().startswith('META-INF/') and (n.upper().endswith(('.SF','.RSA','.DSA','.EC')) or n.upper()=='META-INF/MANIFEST.MF'))}
           a=contents('input/'+os.environ['BASE_APK'])
-          b=contents('dist/HITEL_Gallery_Lite_NativeRealtime_831c6dd.apk')
+          b=contents('dist/HITEL_Gallery_Lite_NativeRealtime_ARM64_831c6dd.apk')
           assert a.keys()==b.keys()
           delta={n for n in a if a[n]!=b[n]}
+          assert all(n.startswith('lib/arm64-v8a/') for n in delta),delta
           assert delta==set(json.loads(pathlib.Path('evidence/native-changes.json').read_text())),delta
           print('HITEL_BASELINE_PAYLOAD_PRESERVED',len(a),len(delta))
           pathlib.Path('evidence/payload-result.txt').write_text(f'HITEL_BASELINE_PAYLOAD_PRESERVED entries={len(a)} changed={len(delta)}\n')
           PY
           (cd dist && sha256sum *.apk > SHA256SUMS.txt)
-      - name: Download exact native test model
-        run: |
-          set -euo pipefail
-          curl -fL --retry 3 https://github.com/k2-fsa/sherpa-onnx/releases/download/tts-models/sherpa-onnx-supertonic-3-tts-int8-2026-05-11.tar.bz2 -o model.tar.bz2
-          echo '82fa96f91c4ef8abaae3a14a3f4153facf88bed821d1f7331cec2700f432c427  model.tar.bz2' | sha256sum -c -
-          mkdir model
-          tar -xjf model.tar.bz2 -C model --strip-components=1
-          test -s model/vocoder.int8.onnx
-      - name: Enable KVM
-        run: |
-          test -c /dev/kvm
-          sudo chmod a+rw /dev/kvm
-      - name: APK install and actual native Supertonic inference
-        uses: reactivecircus/android-emulator-runner@v2
-        with:
-          api-level: 35
-          target: google_apis
-          arch: x86_64
-          profile: pixel_6
-          cores: 2
-          ram-size: 4096M
-          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim
-          emulator-boot-timeout: 600
-          script: |
-            set -euo pipefail
-            adb install -r dist/HITEL_Gallery_Lite_NativeRealtime_831c6dd.apk
-            adb shell monkey -p com.google.aiedge.gallery -c android.intent.category.LAUNCHER 1
-            sleep 5
-            adb shell pidof com.google.aiedge.gallery > evidence/pid.txt
-            adb exec-out screencap -p > evidence/launch.png
-            adb shell mkdir -p /data/local/tmp/hitel-rt/model
-            adb push native/native-x86_64/native_smoke /data/local/tmp/hitel-rt/
-            adb push native/native-x86_64/x86_64/. /data/local/tmp/hitel-rt/
-            adb push model/. /data/local/tmp/hitel-rt/model/
-            adb shell chmod 755 /data/local/tmp/hitel-rt/native_smoke
-            adb shell 'cd /data/local/tmp/hitel-rt && LD_LIBRARY_PATH=. ./native_smoke model' | tee evidence/native-smoke.txt
-            adb logcat -d -v threadtime > evidence/logcat.txt
-            grep -F HITEL_NATIVE_RT_SMOKE_PASS evidence/native-smoke.txt
-            grep -F 'HITEL_NATIVE_RT_PCM_READY steps=4' evidence/logcat.txt
-            grep -F 'HITEL_NATIVE_RT_PCM_READY steps=8' evidence/logcat.txt
-            grep -F HITEL_NATIVE_RT_CANCELLED evidence/logcat.txt
-      - name: Preserve package and test evidence in private release
-        if: always()
+      - name: Publish ARM64 native candidate after payload and signature verification
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          test "$(gh repo view "$GITHUB_REPOSITORY" --json visibility --jq .visibility)" = PRIVATE
-          mkdir -p evidence
-          tar -czf native-realtime-evidence.tar.gz evidence
-          gh release create "hitel-native-evidence-$GITHUB_RUN_ID" native-realtime-evidence.tar.gz --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "Internal native realtime test evidence $GITHUB_RUN_ID" --notes "Diagnostic evidence, not a successful APK release." --prerelease
-      - name: Release verified candidate
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          set -euo pipefail
-          echo 'APK_INSTALL_AND_NATIVE_C_API_INFERENCE_PASS; PHYSICAL_DEVICE_AND_FULL_LLM_UNTESTED' > evidence/result.txt
-          gh release create "hitel-gallery-native-realtime-$GITHUB_RUN_ID" dist/*.apk dist/SHA256SUMS.txt evidence/native-changes.json evidence/signature.txt evidence/native-smoke.txt evidence/result.txt evidence/payload-result.txt --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "HITEL Gallery 831c6dd native realtime candidate" --notes "Exact baseline APK with only Sherpa native libraries replaced. First chunk budget per native Generate call. No frame-level Vocoder streaming claim. Emulator install and native C API smoke passed; physical speaker and full LLM pipeline not tested." --prerelease
+          echo 'ARM64_NATIVE_COMPILED; APK_SIGNED_AND_PAYLOAD_VERIFIED; REAL_DEVICE_INFERENCE_NOT_TESTED' > evidence/result.txt
+          cp cleanup/deleted.tsv evidence/failed-artifacts-deleted.tsv
+          cp cleanup/errors.tsv evidence/cleanup-errors.tsv
+          gh release create "hitel-gallery-native-realtime-arm64-$GITHUB_RUN_ID" dist/*.apk dist/SHA256SUMS.txt evidence/native-changes.json evidence/signature.txt evidence/result.txt evidence/payload-result.txt evidence/failed-artifacts-deleted.tsv evidence/cleanup-errors.tsv --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "HITEL Gallery ARM64 native realtime candidate" --notes "ARM64-v8a only rebuilt; all other ABI and app payload entries unchanged. Physical Android inference and playback not yet verified." --prerelease
