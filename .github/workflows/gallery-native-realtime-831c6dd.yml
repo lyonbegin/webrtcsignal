@@ -13,7 +13,7 @@ jobs:
     env:
       SIGNING_TAG: hitel-gallery-private-debug-signing-v1
       BASELINE_TAG: hitel-gallery-supertonic-session-resigned-46220301354
-      SOURCE_SHA: 4461a7c47eeca2a647ea0c7a1e0f31f359d6d8ca
+      SOURCE_SHA: 48a87379bbe3becb0effe8e9c13f3b23ec957f4d
       SHERPA_SHA: 38016c6e0622e90bf417c35e8b47e0eb805af417
       GALLERY_SHA: 9cb31cf47c21b0ed76901ff589a52b509803edfa
     steps:
@@ -150,5 +150,5 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          gh release create "hitel-gallery-supertonic-two-char-$GITHUB_RUN_ID" dist/HITEL_Gallery_Lite_SupertonicSession_ARM64.apk dist/SHA256SUMS.txt evidence/signature.txt evidence/payload-result.txt evidence/input-mode.txt evidence/source.sha --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "Gallery Supertonic Two-character boundary ARM64" --notes "Two-character boundary source 4461a7c4. Host JNI tested; ARM64 compiled; original certificate and payload verified. Real-device inference and timing not yet tested." --prerelease
+          gh release create "hitel-gallery-supertonic-two-char-$GITHUB_RUN_ID" dist/HITEL_Gallery_Lite_SupertonicSession_ARM64.apk dist/SHA256SUMS.txt evidence/signature.txt evidence/payload-result.txt evidence/input-mode.txt evidence/source.sha --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "Gallery Supertonic Two-character boundary ARM64" --notes "Two-character boundary source 48a87379. Host JNI tested; ARM64 compiled; original certificate and payload verified. Real-device inference and timing not yet tested." --prerelease
           gh release view "hitel-gallery-supertonic-two-char-$GITHUB_RUN_ID" --repo "$GITHUB_REPOSITORY" --json assets,url
