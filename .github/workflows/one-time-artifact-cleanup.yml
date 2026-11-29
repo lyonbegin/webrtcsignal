@@ -1,0 +1,75 @@
+name: One-time conservative Actions artifact cleanup
+on:
+  push:
+    branches: [maintenance/actions-artifact-cleanup-20261129]
+    paths: ['.github/workflows/one-time-artifact-cleanup.yml']
+  workflow_dispatch:
+permissions:
+  actions: write
+  contents: read
+concurrency:
+  group: artifact-cleanup
+  cancel-in-progress: false
+jobs:
+  cleanup:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - name: Inventory and delete only expired or verifiably superseded artifacts
+        shell: bash
+        run: |
+          python3 - <<'PY'
+          import collections, datetime as dt, json, os, subprocess
+          repo=os.environ["GITHUB_REPOSITORY"]
+          now=dt.datetime.now(dt.timezone.utc)
+          def gh(*args):
+              return subprocess.run(["gh","api",*args],text=True,capture_output=True,timeout=120,check=True).stdout
+          def date(a): return dt.datetime.fromisoformat(a["created_at"].replace("Z","+00:00"))
+          def age(a): return (now-date(a)).total_seconds()/86400
+          raw=gh("--paginate",f"repos/{repo}/actions/artifacts?per_page=100","--jq",".artifacts[]")
+          artifacts=[json.loads(line) for line in raw.splitlines() if line.strip()]
+          groups=collections.defaultdict(list)
+          for a in artifacts:
+              groups[(a.get("name"),(a.get("workflow_run") or {}).get("head_branch"))].append(a)
+          cache={}
+          def run(a):
+              rid=(a.get("workflow_run") or {}).get("id")
+              if not rid: return {}
+              if rid not in cache:
+                  try: cache[rid]=json.loads(gh(f"repos/{repo}/actions/runs/{rid}"))
+                  except Exception as exc: print("RUN_LOOKUP_UNAVAILABLE",rid,str(exc),flush=True);cache[rid]={}
+              return cache[rid]
+          candidates=[]
+          for key,items in groups.items():
+              items.sort(key=date,reverse=True)
+              for i,a in enumerate(items):
+                  if a.get("expired"):
+                      candidates.append((a,"expired"));continue
+                  if i<2 or age(a)<2: continue
+                  old=run(a)
+                  if old.get("status")!="completed" or not old.get("workflow_id"): continue
+                  for b in items[:i]:
+                      if b.get("expired"): continue
+                      fresh=run(b)
+                      if fresh.get("status")=="completed" and fresh.get("conclusion")=="success" and fresh.get("workflow_id")==old["workflow_id"]:
+                          candidates.append((a,"superseded_by_"+str(b["id"])));break
+          print("INVENTORY",json.dumps({"repo":repo,"total":len(artifacts),"bytes":sum(a.get("size_in_bytes",0) for a in artifacts),"older_90d":sum(age(a)>=90 for a in artifacts),"older_180d":sum(age(a)>=180 for a in artifacts),"candidate_count":len(candidates),"candidate_bytes":sum(a.get("size_in_bytes",0) for a,_ in candidates)}),flush=True)
+          removed=[]; errors=[]
+          for a,why in candidates:
+              ident=a["id"]
+              print("DELETE_CANDIDATE",ident,a["name"],a["created_at"],a.get("size_in_bytes"),why,flush=True)
+              try:
+                  gh("--method","DELETE",f"repos/{repo}/actions/artifacts/{ident}")
+                  removed.append(a)
+                  print("DELETE_OK",ident,flush=True)
+              except Exception as exc:
+                  errors.append(ident);print("DELETE_FAIL",ident,str(exc),flush=True)
+          after=json.loads(gh(f"repos/{repo}/actions/artifacts?per_page=1"))
+          report={"deleted":len(removed),"deleted_bytes":sum(a.get("size_in_bytes",0) for a in removed),"failed_ids":errors,"remaining_count":after["total_count"],"retained_older_90d":sum(age(a)>=90 and a["id"] not in {x["id"] for x in removed} for a in artifacts)}
+          print("CLEANUP_RESULT",json.dumps(report),flush=True)
+          with open(os.environ["GITHUB_STEP_SUMMARY"],"a") as f:
+              f.write("## Artifact cleanup\n"+json.dumps(report,indent=2)+"\n")
+          if errors: raise SystemExit(1)
+          PY
