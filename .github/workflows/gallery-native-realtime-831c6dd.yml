@@ -1,14 +1,17 @@
 name: Gallery Lite ARM64 Supertonic reply session
 on:
+  push:
+    branches: [build/gallery-native-reply-session-arm64-20261129]
+    paths: ['.github/workflows/gallery-native-realtime-831c6dd.yml']
   workflow_dispatch:
 permissions:
-  contents: read
+  contents: write
 jobs:
   arm64:
     runs-on: ubuntu-24.04
     timeout-minutes: 90
     env:
-      SOURCE_SHA: 863846fe119015b056c890d30b0a6dedbd2948d1
+      SOURCE_SHA: 0d99eeab752b7688daa32ca132c74bbdac8069e2
       SHERPA_SHA: 38016c6e0622e90bf417c35e8b47e0eb805af417
       GALLERY_SHA: 9cb31cf47c21b0ed76901ff589a52b509803edfa
     steps:
@@ -67,7 +70,7 @@ jobs:
           output.replace(aar)
           PY
           "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-37.0" "build-tools;36.0.0" "cmake;3.22.1"
-          (cd upstream/Android/src && ./gradlew :app:assembleDebug :app:assembleDebugAndroidTest --no-daemon --max-workers=2)
+          (cd upstream/Android/src && ./gradlew :hitel-local-soda-sdk:assembleDebug :app:assembleDebug :app:assembleDebugAndroidTest --no-daemon --max-workers=2)
           mkdir -p dist
           cp "$(find upstream/Android/src/app/build/outputs/apk/debug -name '*.apk' -print -quit)" dist/HITEL_Gallery_Lite_SupertonicSession_ARM64.apk
           python3 - <<'PY'
@@ -80,7 +83,12 @@ jobs:
               assert b'HITEL_SESSION_CLAUSE_GENERATE' in z.read('lib/arm64-v8a/libsherpa-onnx-jni.so')
           PY
           echo "$SOURCE_SHA" > dist/source.sha
-      - uses: actions/upload-artifact@v4
-        with:
-          name: gallery-supertonic-session-arm64
-          path: dist/
+          cp "$(find upstream/Android/src/app/build/outputs/apk/androidTest/debug -name '*.apk' -print -quit)" dist/HITEL_Gallery_SupertonicSession_ARM64_Test.apk
+      - name: Publish compilation-only debug candidate for signing and device test
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          echo "COMPILE_ONLY; DEFAULT_DEBUG_SIGNATURE; NOT_AN_IN_PLACE_UPDATE; DEVICE_UNTESTED" > dist/result.txt
+          (cd dist && sha256sum *.apk > SHA256SUMS.txt)
+          gh release create "hitel-gallery-reply-session-compile-$GITHUB_RUN_ID" dist/* --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "ARM64 reply session compilation candidate" --notes "Debug compilation output only; original certificate and physical device behavior not verified." --prerelease
