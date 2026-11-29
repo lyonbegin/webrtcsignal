@@ -5,7 +5,7 @@ on:
     paths: ['.github/workflows/callproxy-private-install-apk.yml']
   workflow_dispatch:
 permissions:
-  contents: read
+  contents: write
 jobs:
   roundtrip:
     runs-on: ubuntu-24.04
@@ -72,6 +72,20 @@ jobs:
           "$bt/zipalign" -c -P 16 4 rebuilt.apk
           "$bt/aapt2" dump badging rebuilt.apk > ../../evidence/badging.txt
           echo APK_SIGN_VERIFY=PASS >> ../../evidence/status.env
+      - name: Free disposable runner disk before emulator setup
+        shell: bash
+        run: |
+          set -euo pipefail
+          df -h
+          rm -rf build/callproxy/smali build/callproxy/check build/callproxy/tools
+          rm -f build/callproxy/original.apk build/callproxy/unsigned.apk build/callproxy/aligned.apk build/callproxy/classes.dex build/callproxy/rebuilt.dex build/callproxy/test.jks
+          sudo rm -rf /usr/share/dotnet /opt/ghc /usr/local/share/boost
+          sdkroot="${ANDROID_HOME:-/usr/local/lib/android/sdk}"
+          sudo rm -rf "$sdkroot/ndk"
+          df -h
+          avail=$(df --output=avail -k "$HOME" | tail -1)
+          echo "RUNNER_FREE_KIB=$avail"
+          test "$avail" -ge 12582912
       - name: Enable KVM
         run: |
           test -c /dev/kvm
@@ -94,7 +108,7 @@ jobs:
           adb exec-out screencap -p > evidence/screen.png
           adb logcat -b crash -d > evidence/crash.txt
           ! grep -Fq "$pkg" evidence/crash.txt
-          echo REBUILT_INSTALL_AND_FOREGROUND=PASS
+          echo REBUILT_INSTALL_AND_FOREGROUND=PASS | tee -a evidence/status.env
           SH
       - name: Install rebuilt APK and confirm foreground
         uses: reactivecircus/android-emulator-runner@v2
@@ -105,7 +119,7 @@ jobs:
           profile: pixel_6
           cores: 2
           ram-size: 4096M
-          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -no-boot-anim
+          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim
           emulator-boot-timeout: 600
           script: bash build/callproxy/private-smoke.sh
       - name: Prepare verified APK for private download
@@ -113,17 +127,25 @@ jobs:
           mkdir -p install-package
           cp build/callproxy/rebuilt.apk install-package/CallProxyAssistant_Rebuilt_Test.apk
           (cd install-package && sha256sum CallProxyAssistant_Rebuilt_Test.apk > SHA256SUMS.txt)
-      - name: Upload APK privately
-        uses: actions/upload-artifact@v4
-        with:
-          name: CallProxyAssistant_Rebuilt_Test
-          path: install-package/
-          compression-level: 0
-          retention-days: 7
-          if-no-files-found: error
-      - name: Upload verification evidence
-        if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          name: callproxy-install-verification
-          path: evidence/
+      - name: Publish verified APK to private test prerelease
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          test "$(gh api "repos/$GITHUB_REPOSITORY" --jq .private)" = true
+          tag="callproxy-private-install-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
+          gh release create "$tag" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --prerelease --title "CallProxyAssistant private roundtrip test $GITHUB_RUN_ID" --notes "Unmodified DEX roundtrip, ephemeral test signature; install and foreground smoke test passed. No full functional validation." install-package/CallProxyAssistant_Rebuilt_Test.apk install-package/SHA256SUMS.txt evidence/status.env evidence/launch.txt evidence/foreground.txt evidence/screen.png
+          gh release view "$tag" --repo "$GITHUB_REPOSITORY" --json url,assets
+          mkdir -p release-check
+          gh release download "$tag" --repo "$GITHUB_REPOSITORY" --pattern CallProxyAssistant_Rebuilt_Test.apk --pattern SHA256SUMS.txt --dir release-check
+          (cd release-check && sha256sum -c SHA256SUMS.txt)
+          echo PRIVATE_RELEASE_DOWNLOAD_VERIFY=PASS
+      - name: Print failure diagnostics
+        if: failure()
+        shell: bash
+        run: |
+          df -h
+          for f in evidence/status.env evidence/install.txt evidence/launch.txt evidence/foreground.txt evidence/crash.txt; do
+            if [ -f "$f" ]; then echo "=== $f ==="; tail -80 "$f"; fi
+          done
