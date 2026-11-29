@@ -1,7 +1,7 @@
-name: Gallery Lite ARM64 Supertonic immediate FIFO
+name: Gallery Lite ARM64 Supertonic two-character boundary
 on:
   push:
-    branches: [build/gallery-supertonic-immediate-fifo-arm64-20261129]
+    branches: [build/gallery-supertonic-two-char-arm64-20261129]
     paths: ['.github/workflows/gallery-native-realtime-831c6dd.yml']
   workflow_dispatch:
 permissions:
@@ -13,7 +13,7 @@ jobs:
     env:
       SIGNING_TAG: hitel-gallery-private-debug-signing-v1
       BASELINE_TAG: hitel-gallery-supertonic-session-resigned-46220301354
-      SOURCE_SHA: d7901a5fc96df65d9ad8242d5f1bfde8d6bb8b84
+      SOURCE_SHA: 4461a7c47eeca2a647ea0c7a1e0f31f359d6d8ca
       SHERPA_SHA: 38016c6e0622e90bf417c35e8b47e0eb805af417
       GALLERY_SHA: 9cb31cf47c21b0ed76901ff589a52b509803edfa
     steps:
@@ -21,7 +21,7 @@ jobs:
         with:
           distribution: temurin
           java-version: '21'
-      - name: Reconstruct Gallery and test immediate FIFO JNI
+      - name: Reconstruct Gallery and test two-character boundary JNI
         shell: bash
         run: |
           set -euo pipefail
@@ -100,7 +100,7 @@ jobs:
           set -euo pipefail
           mkdir -p input evidence
           mv dist/HITEL_Gallery_Lite_SupertonicSession_ARM64.apk input/HITEL_Gallery_Global_ASR.apk
-          echo IMMEDIATE_FIFO_JNI_PASS > evidence/input-mode.txt
+          echo TWO_CHAR_BOUNDARY_JNI_PASS > evidence/input-mode.txt
           echo "$SOURCE_SHA" > evidence/source.sha
       - name: Re-sign APK with original private signing key and verify unchanged payload
         env:
@@ -150,5 +150,5 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          gh release create "hitel-gallery-supertonic-immediate-fifo-$GITHUB_RUN_ID" dist/HITEL_Gallery_Lite_SupertonicSession_ARM64.apk dist/SHA256SUMS.txt evidence/signature.txt evidence/payload-result.txt evidence/input-mode.txt evidence/source.sha --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "Gallery Supertonic Immediate FIFO ARM64" --notes "Immediate FIFO source d7901a5f. Host JNI tested; ARM64 compiled; original certificate and payload verified. Real-device inference and timing not yet tested." --prerelease
-          gh release view "hitel-gallery-supertonic-immediate-fifo-$GITHUB_RUN_ID" --repo "$GITHUB_REPOSITORY" --json assets,url
+          gh release create "hitel-gallery-supertonic-two-char-$GITHUB_RUN_ID" dist/HITEL_Gallery_Lite_SupertonicSession_ARM64.apk dist/SHA256SUMS.txt evidence/signature.txt evidence/payload-result.txt evidence/input-mode.txt evidence/source.sha --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "Gallery Supertonic Two-character boundary ARM64" --notes "Two-character boundary source 4461a7c4. Host JNI tested; ARM64 compiled; original certificate and payload verified. Real-device inference and timing not yet tested." --prerelease
+          gh release view "hitel-gallery-supertonic-two-char-$GITHUB_RUN_ID" --repo "$GITHUB_REPOSITORY" --json assets,url
