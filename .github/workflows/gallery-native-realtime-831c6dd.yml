@@ -71,11 +71,17 @@ jobs:
             "$ANDROID_NDK/toolchains/llvm/prebuilt/linux-x86_64/bin/x86_64-linux-android21-clang++" -std=c++17 -O2 -static-libstdc++ \
               -I sherpa source/gallery-xr-supertonic/native-realtime/native_smoke.cc -L "$dir" -lsherpa-onnx-c-api -o out/native_smoke
           fi
-      - uses: actions/upload-artifact@v4
-        if: always()
-        with:
-          name: native-${{ matrix.abi }}
-          path: out/
+      - name: Transfer native outputs via private release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ABI: ${{ matrix.abi }}
+        run: |
+          set -euo pipefail
+          test "$(gh repo view "$GITHUB_REPOSITORY" --json visibility --jq .visibility)" = PRIVATE
+          tar -czf "native-$ABI.tar.gz" -C out .
+          sha256sum "native-$ABI.tar.gz" > "native-$ABI.sha256"
+          tag="hitel-native-transfer-$GITHUB_RUN_ID-$ABI"
+          gh release create "$tag" "native-$ABI.tar.gz" "native-$ABI.sha256" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "Internal native transfer $ABI $GITHUB_RUN_ID" --notes "Intermediate native binaries, not an APK release." --prerelease
   package:
     needs: native
     runs-on: ubuntu-24.04
@@ -85,10 +91,19 @@ jobs:
         with:
           distribution: temurin
           java-version: '21'
-      - uses: actions/download-artifact@v4
-        with:
-          pattern: native-*
-          path: native
+      - name: Retrieve verified native outputs from private releases
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          mkdir -p native transfer
+          for abi in arm64-v8a armeabi-v7a x86_64 x86; do
+            tag="hitel-native-transfer-$GITHUB_RUN_ID-$abi"
+            gh release download "$tag" --repo "$GITHUB_REPOSITORY" --pattern "native-$abi.tar.gz" --pattern "native-$abi.sha256" --dir transfer
+            (cd transfer && sha256sum -c "native-$abi.sha256")
+            mkdir -p "native/native-$abi"
+            tar -xzf "transfer/native-$abi.tar.gz" -C "native/native-$abi"
+          done
       - name: Replace only Sherpa native library payload in signed baseline APK
         env:
           GH_TOKEN: ${{ github.token }}
@@ -199,13 +214,16 @@ jobs:
             grep -F 'HITEL_NATIVE_RT_PCM_READY steps=4' evidence/logcat.txt
             grep -F 'HITEL_NATIVE_RT_PCM_READY steps=8' evidence/logcat.txt
             grep -F HITEL_NATIVE_RT_CANCELLED evidence/logcat.txt
-      - uses: actions/upload-artifact@v4
+      - name: Preserve package and test evidence in private release
         if: always()
-        with:
-          name: native-realtime-apk-evidence
-          path: |
-            dist/
-            evidence/
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          test "$(gh repo view "$GITHUB_REPOSITORY" --json visibility --jq .visibility)" = PRIVATE
+          mkdir -p evidence
+          tar -czf native-realtime-evidence.tar.gz evidence
+          gh release create "hitel-native-evidence-$GITHUB_RUN_ID" native-realtime-evidence.tar.gz --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "Internal native realtime test evidence $GITHUB_RUN_ID" --notes "Diagnostic evidence, not a successful APK release." --prerelease
       - name: Release verified candidate
         env:
           GH_TOKEN: ${{ github.token }}
