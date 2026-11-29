@@ -1,0 +1,54 @@
+name: CallProxy dedicated fixed test signing
+on:
+  push:
+    branches: [test/callproxy-external-fixed-signing-20261129]
+    paths: ['.github/workflows/callproxy-external-fixed-signing.yml']
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  sign:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    env:
+      GH_TOKEN: ${{ github.token }}
+      KEY_TAG: callproxy-private-debug-signing-v1
+      SOURCE_TAG: callproxy-external-model-base-20261129-v1
+    steps:
+      - name: Create once or reuse private dedicated test key
+        run: |
+          set -euo pipefail
+          test "$(gh api "repos/$GITHUB_REPOSITORY" --jq .private)" = true
+          mkdir -p "$RUNNER_TEMP/callproxy-key" dist
+          keydir="$RUNNER_TEMP/callproxy-key"
+          if gh release view "$KEY_TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            gh release download "$KEY_TAG" --repo "$GITHUB_REPOSITORY" --pattern 'callproxy-debug.jks' --pattern 'certificate.sha256' --dir "$keydir"
+          else
+            keytool -genkeypair -keystore "$keydir/callproxy-debug.jks" -storepass android -keypass android -alias callproxydebug -dname 'CN=HITEL CallProxy dedicated test key' -keyalg RSA -keysize 2048 -validity 10000
+            keytool -exportcert -keystore "$keydir/callproxy-debug.jks" -storepass android -alias callproxydebug | sha256sum | cut -d' ' -f1 > "$keydir/certificate.sha256"
+            gh release create "$KEY_TAG" "$keydir/callproxy-debug.jks" "$keydir/certificate.sha256" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title 'CallProxy dedicated private debug signing identity' --notes 'Private test signing key; do not publish or delete.' --prerelease
+          fi
+          actual=$(keytool -exportcert -keystore "$keydir/callproxy-debug.jks" -storepass android -alias callproxydebug | sha256sum | cut -d' ' -f1)
+          test "$actual" = "$(cat "$keydir/certificate.sha256")"
+          echo "FIXED_SIGNER_CERT_SHA256=$actual"
+      - name: Sign published unsigned APK if available
+        run: |
+          set -euo pipefail
+          url="https://github.com/lyonbegin/hitel-room/releases/download/$SOURCE_TAG/CallProxyAssistant_Korean_Lite_unsigned.apk"
+          if ! curl -fL --retry 2 "$url" -o dist/unsigned.apk; then
+            echo "Unsigned APK not published yet; key provisioning only"
+            exit 0
+          fi
+          bt="$ANDROID_HOME/build-tools/35.0.0"
+          if [ ! -x "$bt/apksigner" ]; then "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" 'build-tools;35.0.0'; fi
+          keydir="$RUNNER_TEMP/callproxy-key"
+          "$bt/apksigner" sign --alignment-preserved true --ks "$keydir/callproxy-debug.jks" --ks-key-alias callproxydebug --ks-pass pass:android --key-pass pass:android --out dist/CallProxyAssistant_Korean_Lite.apk dist/unsigned.apk
+          "$bt/apksigner" verify --verbose --print-certs dist/CallProxyAssistant_Korean_Lite.apk | tee dist/signature.txt
+          actual=$(sed -n 's/^Signer #1 certificate SHA-256 digest: //p' dist/signature.txt)
+          test "$actual" = "$(cat "$keydir/certificate.sha256")"
+          "$bt/zipalign" -c -P 16 4 dist/CallProxyAssistant_Korean_Lite.apk
+          (cd dist && sha256sum CallProxyAssistant_Korean_Lite.apk > SHA256SUMS.txt)
+          gh release create "callproxy-korean-lite-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT" dist/CallProxyAssistant_Korean_Lite.apk dist/SHA256SUMS.txt dist/signature.txt --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title 'CallProxy Korean Lite external models (fixed signer)' --notes 'Dedicated stable test signer. Models are separate.' --prerelease
+      - name: Clean temporary private key
+        if: always()
+        run: rm -rf "$RUNNER_TEMP/callproxy-key"
