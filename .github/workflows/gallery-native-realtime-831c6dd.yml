@@ -8,7 +8,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 90
     env:
-      SOURCE_SHA: c4e6de6daadc0e076058ba34530d7cf17fbc44ea
+      SOURCE_SHA: 863846fe119015b056c890d30b0a6dedbd2948d1
       SHERPA_SHA: 38016c6e0622e90bf417c35e8b47e0eb805af417
       GALLERY_SHA: 9cb31cf47c21b0ed76901ff589a52b509803edfa
     steps:
@@ -77,7 +77,7 @@ jobs:
               libs = {n for n in z.namelist() if n.startswith('lib/')}
               assert libs and all(n.startswith('lib/arm64-v8a/') for n in libs)
               assert 'lib/arm64-v8a/libhitel_supertonic_session.so' in libs
-              assert b'HITEL_NATIVE_RT_PCM_READY' in z.read('lib/arm64-v8a/libsherpa-onnx-jni.so')
+              assert b'HITEL_SESSION_CLAUSE_GENERATE' in z.read('lib/arm64-v8a/libsherpa-onnx-jni.so')
           PY
           echo "$SOURCE_SHA" > dist/source.sha
       - uses: actions/upload-artifact@v4
