@@ -1,174 +1,86 @@
-name: HITEL Gallery native Supertonic realtime (831c6dd baseline)
+name: Gallery Lite ARM64 Supertonic reply session
 on:
-  push:
-    branches: [build/gallery-native-realtime-831c6dd-20261129]
-    paths: ['.github/workflows/gallery-native-realtime-831c6dd.yml']
   workflow_dispatch:
 permissions:
-  contents: write
-  actions: write
-env:
-  SOURCE_SHA: c215f2a41b25473cb27ec95ff02dec8f62b8ec3b
-  SHERPA_SHA: 38016c6e0622e90bf417c35e8b47e0eb805af417
-  BASE_TAG: hitel-gallery-word-timeline-linked-46188011320
-  BASE_APK: HITEL_Gallery_Lite_LinkedTimeline_831c6dd.apk
-  BASE_SHA: ca768a99ddbf16892e3b7e954b2f466cdf1e5ce882caad11b249b2b414600398
+  contents: read
 jobs:
   arm64:
     runs-on: ubuntu-24.04
     timeout-minutes: 90
+    env:
+      SOURCE_SHA: c4e6de6daadc0e076058ba34530d7cf17fbc44ea
+      SHERPA_SHA: 38016c6e0622e90bf417c35e8b47e0eb805af417
+      GALLERY_SHA: 9cb31cf47c21b0ed76901ff589a52b509803edfa
     steps:
-      - name: Cancel superseded multi-ABI run and delete artifacts of failed runs only
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          set -euo pipefail
-          mkdir -p cleanup
-          old=46210706467
-          state=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$old" --jq .status)
-          if [ "$state" != completed ]; then
-            gh api -X POST "repos/$GITHUB_REPOSITORY/actions/runs/$old/cancel" || echo "CANCEL_REQUEST_FAILED"
-          fi
-          gh api --paginate "repos/$GITHUB_REPOSITORY/actions/artifacts?per_page=100" --jq '.artifacts[] | [.id,.workflow_run.id,.size_in_bytes,.name] | @tsv' > cleanup/artifacts.tsv
-          cut -f2 cleanup/artifacts.tsv | grep -E '^[0-9]+$' | sort -u > cleanup/runids.txt || true
-          : > cleanup/deleted.tsv
-          : > cleanup/errors.tsv
-          while IFS= read -r run; do
-            if ! status=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$run" --jq '.conclusion // ""'); then
-              printf '%s\t%s\n' "$run" "RUN_STATUS_UNAVAILABLE" >> cleanup/errors.tsv
-              continue
-            fi
-            [ "$status" = failure ] || continue
-            while IFS=$'\t' read -r aid rid size name; do
-              [ "$rid" = "$run" ] || continue
-              if gh api -X DELETE "repos/$GITHUB_REPOSITORY/actions/artifacts/$aid"; then
-                printf '%s\t%s\t%s\t%s\n' "$aid" "$rid" "$size" "$name" >> cleanup/deleted.tsv
-              else
-                printf '%s\t%s\n' "$aid" "DELETE_FAILED" >> cleanup/errors.tsv
-              fi
-            done < cleanup/artifacts.tsv
-          done < cleanup/runids.txt
-          echo "FAILED_ARTIFACTS_DELETED=$(wc -l < cleanup/deleted.tsv)"
-          awk -F '\t' '{sum+=$3} END {printf "DELETED_BYTES=%.0f\n",sum}' cleanup/deleted.tsv
-          cat cleanup/deleted.tsv cleanup/errors.tsv
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
           java-version: '21'
-      - name: Fetch exact Sherpa and HITEL native sources
+      - name: Reconstruct Gallery and compile the session backend for arm64-v8a
+        shell: bash
         run: |
           set -euo pipefail
-          git init sherpa
-          git -C sherpa remote add origin https://github.com/k2-fsa/sherpa-onnx.git
-          git -C sherpa fetch --depth 1 origin "$SHERPA_SHA"
-          git -C sherpa checkout --detach FETCH_HEAD
-          git init source
-          git -C source remote add origin https://github.com/lyonbegin/hitel-room.git
-          git -C source fetch --depth 1 origin "$SOURCE_SHA"
-          git -C source checkout --detach FETCH_HEAD
+          git init -q source
+          git -C source fetch --depth=1 https://github.com/lyonbegin/hitel-room.git "$SOURCE_SHA"
+          git -C source checkout -q --detach FETCH_HEAD
           test "$(git -C source rev-parse HEAD)" = "$SOURCE_SHA"
-          cp source/gallery-xr-supertonic/native-realtime/sherpa-onnx/csrc/offline-tts-supertonic-impl.{cc,h} sherpa/sherpa-onnx/csrc/
-          git -C sherpa diff --check
-          git -C sherpa diff --stat
-      - name: Build native libraries
-        env:
-          ABI: arm64-v8a
-          SCRIPT: build-android-arm64-v8a
-        run: |
-          set -euo pipefail
-          export ANDROID_NDK="$ANDROID_NDK_LATEST_HOME"
-          export SHERPA_ONNX_ENABLE_C_API=ON
-          export BUILD_SHARED_LIBS=ON
-          export SHERPA_ONNX_ENABLE_WEBSOCKET=OFF
-          mkdir -p out
-          (cd sherpa && bash "$SCRIPT.sh") 2>&1 | tee out/native-build.log
-          dir="sherpa/$SCRIPT/install/lib"
-          test -s "$dir/libsherpa-onnx-jni.so"
-          mkdir -p "out/$ABI"
-          cp "$dir"/*.so "out/$ABI/"
-          strings "out/$ABI/libsherpa-onnx-jni.so" | grep -F HITEL_NATIVE_RT_PCM_READY > out/marker.txt
-          readelf -d "out/$ABI/libsherpa-onnx-jni.so" > out/dynamic.txt
-      - name: Replace only Sherpa native library payload in signed baseline APK
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          set -euo pipefail
-          mkdir -p input dist evidence
-          gh release download "$BASE_TAG" --repo "$GITHUB_REPOSITORY" --pattern "$BASE_APK" --pattern signature.txt --dir input
-          echo "$BASE_SHA  input/$BASE_APK" | sha256sum -c -
-          python3 - <<'PY'
-          import os, pathlib, zipfile, hashlib, json, re
-          base=pathlib.Path('input')/os.environ['BASE_APK']
-          out=pathlib.Path('input/unsigned.apk')
-          root=pathlib.Path('out')
-          def sig(n):
-              u=n.upper()
-              return u.startswith('META-INF/') and (u.endswith(('.SF','.RSA','.DSA','.EC')) or u=='META-INF/MANIFEST.MF')
-          changed={}
-          with zipfile.ZipFile(base) as a, zipfile.ZipFile(out,'w',allowZip64=True) as b:
-              for info in a.infolist():
-                  n=info.filename
-                  if sig(n): continue
-                  raw=a.read(n)
-                  m=re.fullmatch(r'lib/([^/]+)/((?:libsherpa-onnx-(?:jni|c-api|cxx-api)|libonnxruntime)\.so)',n)
-                  if m and m.group(1)=='arm64-v8a':
-                      abi,lib=m.groups()
-                      new=root/abi/lib
-                      assert new.is_file(), (n,new)
-                      updated=new.read_bytes()
-                      if lib=='libonnxruntime.so':
-                          # Same release/runtime version; keep the original binary.
-                          assert updated==raw, f'ONNX runtime mismatch: {n}'
-                      elif updated!=raw:
-                          changed[n]={'old':hashlib.sha256(raw).hexdigest(),'new':hashlib.sha256(updated).hexdigest()}
-                          raw=updated
-                  b.writestr(info,raw)
-          assert 'lib/arm64-v8a/libsherpa-onnx-jni.so' in changed, changed
-          pathlib.Path('evidence/native-changes.json').write_text(json.dumps(changed,indent=2))
-          print(json.dumps(changed,indent=2))
-          PY
-          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "build-tools;36.0.0"
-          bt="$ANDROID_HOME/build-tools/36.0.0"
-          "$bt/zipalign" -P 16 -f 4 input/unsigned.apk input/aligned.apk
-          umask 077
-          test "$(gh repo view "$GITHUB_REPOSITORY" --json visibility --jq .visibility)" = PRIVATE
-          keydir=$(mktemp -d)
-          trap 'rm -rf "$keydir"' EXIT
-          gh release download hitel-gallery-private-debug-signing-v1 --repo "$GITHUB_REPOSITORY" --pattern gallery-debug.keystore --pattern gallery-cert.sha256 --dir "$keydir"
-          expected=$(tr -d '[:space:]' < "$keydir/gallery-cert.sha256")
-          "$bt/apksigner" verify --print-certs "input/$BASE_APK" > evidence/baseline-signature.txt
-          test "$(sed -n 's/^Signer #1 certificate SHA-256 digest: //p' evidence/baseline-signature.txt)" = "$expected"
-          "$bt/apksigner" sign --ks "$keydir/gallery-debug.keystore" --ks-key-alias androiddebugkey --ks-pass pass:android --key-pass pass:android --out dist/HITEL_Gallery_Lite_NativeRealtime_ARM64_831c6dd.apk input/aligned.apk
-          "$bt/apksigner" verify --verbose --print-certs dist/*.apk > evidence/signature.txt
-          test "$(sed -n 's/^Signer #1 certificate SHA-256 digest: //p' evidence/signature.txt)" = "$expected"
-          "$bt/zipalign" -c -P 16 -v 4 dist/*.apk > evidence/zipalign.txt
-          python3 - <<'PY'
-          import os,zipfile,hashlib,json,pathlib
-          def contents(path):
-              with zipfile.ZipFile(path) as z:
-                  return {n:hashlib.sha256(z.read(n)).hexdigest() for n in z.namelist() if not (n.upper().startswith('META-INF/') and (n.upper().endswith(('.SF','.RSA','.DSA','.EC')) or n.upper()=='META-INF/MANIFEST.MF'))}
-          a=contents('input/'+os.environ['BASE_APK'])
-          b=contents('dist/HITEL_Gallery_Lite_NativeRealtime_ARM64_831c6dd.apk')
-          assert a.keys()==b.keys()
-          delta={n for n in a if a[n]!=b[n]}
-          assert all(n.startswith('lib/arm64-v8a/') for n in delta),delta
-          assert delta==set(json.loads(pathlib.Path('evidence/native-changes.json').read_text())),delta
-          print('HITEL_BASELINE_PAYLOAD_PRESERVED',len(a),len(delta))
-          pathlib.Path('evidence/payload-result.txt').write_text(f'HITEL_BASELINE_PAYLOAD_PRESERVED entries={len(a)} changed={len(delta)}\n')
-          PY
-          (cd dist && sha256sum *.apk > SHA256SUMS.txt)
-      - name: Publish ARM64 native candidate after payload and signature verification
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          set -euo pipefail
-          echo 'ARM64_NATIVE_COMPILED; APK_SIGNED_AND_PAYLOAD_VERIFIED; REAL_DEVICE_INFERENCE_NOT_TESTED' > evidence/result.txt
-          { printf 'artifact_id\trun_id\tbytes\tname\n'; cat cleanup/deleted.tsv; } > evidence/failed-artifacts-deleted.tsv
-          { printf 'id\terror\n'; cat cleanup/errors.tsv; } > evidence/cleanup-errors.tsv
-          tag="hitel-gallery-native-realtime-arm64-$GITHUB_RUN_ID"
-          gh release create "$tag" dist/*.apk dist/SHA256SUMS.txt --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "HITEL Gallery ARM64 native realtime candidate" --notes "ARM64-v8a only rebuilt; all other ABI and app payload entries unchanged. Physical Android inference and playback not yet verified." --prerelease
-          gh release view "$tag" --repo "$GITHUB_REPOSITORY" --json assets --jq '.assets[] | [.name,.size] | @tsv'
-          for f in evidence/native-changes.json evidence/signature.txt evidence/result.txt evidence/payload-result.txt evidence/failed-artifacts-deleted.tsv evidence/cleanup-errors.tsv; do
-            test -s "$f"
-            gh release upload "$tag" "$f" --clobber --repo "$GITHUB_REPOSITORY"
+          git init -q upstream
+          git -C upstream fetch --depth=1 https://github.com/google-ai-edge/gallery.git "$GALLERY_SHA"
+          git -C upstream checkout -q --detach FETCH_HEAD
+          scripts=source/gallery-xr-supertonic
+          for script in patch integrate_local_sdk integrate_mobile_actions_local integrate_global_asr manage_mlkit_sdk prune_gallery_tasks; do
+            python3 "$scripts/$script.py" upstream
           done
+          git -C upstream diff --check
+          java_dir="$scripts/native-session"
+          g++ -std=c++17 -pthread -shared -fPIC -I"$JAVA_HOME/include" -I"$JAVA_HOME/include/linux" "$java_dir/session_jni.cc" -o /tmp/libhitel_supertonic_session.so
+          javac -d /tmp/session-classes "$java_dir/NativeClauseQueue.java" "$java_dir/SessionTest.java"
+          java -Djava.library.path=/tmp -cp /tmp/session-classes com.google.ai.edge.gallery.services.tts.SessionTest
+          git init -q sherpa
+          git -C sherpa fetch --depth=1 https://github.com/k2-fsa/sherpa-onnx.git "$SHERPA_SHA"
+          git -C sherpa checkout -q --detach FETCH_HEAD
+          cp "$scripts"/native-realtime/sherpa-onnx/csrc/offline-tts-supertonic-impl.{cc,h} sherpa/sherpa-onnx/csrc/
+          export ANDROID_NDK="$ANDROID_NDK_LATEST_HOME"
+          export SHERPA_ONNX_ENABLE_C_API=ON BUILD_SHARED_LIBS=ON SHERPA_ONNX_ENABLE_WEBSOCKET=OFF
+          (cd sherpa && bash build-android-arm64-v8a.sh)
+          aar=upstream/Android/src/app/libs/sherpa-onnx-2.0.3.aar
+          mkdir -p "$(dirname "$aar")"
+          curl -fsSL --retry 3 https://github.com/k2-fsa/sherpa-onnx/releases/download/v2.0.3/sherpa-onnx-2.0.3.aar -o "$aar"
+          echo "4c766e2e74c9d33d595338c21fe3b305c73ba45d47e96a235675c33142a2ec50  $aar" | sha256sum -c -
+          python3 - "$aar" sherpa/build-android-arm64-v8a/install/lib <<'PY'
+          import pathlib, sys, zipfile
+          aar, libs = map(pathlib.Path, sys.argv[1:])
+          output = aar.with_suffix('.tmp')
+          with zipfile.ZipFile(aar) as original, zipfile.ZipFile(output, 'w') as result:
+              names = set(original.namelist())
+              for lib in ('libsherpa-onnx-jni.so',):
+                  assert f'jni/arm64-v8a/{lib}' in names and (libs / lib).is_file(), lib
+              for entry in original.infolist():
+                  data = original.read(entry)
+                  if entry.filename.startswith('jni/arm64-v8a/'):
+                      name = pathlib.PurePosixPath(entry.filename).name
+                      if name in ('libsherpa-onnx-jni.so','libsherpa-onnx-c-api.so','libsherpa-onnx-cxx-api.so'):
+                          data = (libs / name).read_bytes()
+                      elif name == 'libonnxruntime.so':
+                          assert data == (libs / name).read_bytes()
+                  result.writestr(entry, data)
+          output.replace(aar)
+          PY
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-37.0" "build-tools;36.0.0" "cmake;3.22.1"
+          (cd upstream/Android/src && ./gradlew :app:assembleDebug :app:assembleDebugAndroidTest --no-daemon --max-workers=2)
+          mkdir -p dist
+          cp "$(find upstream/Android/src/app/build/outputs/apk/debug -name '*.apk' -print -quit)" dist/HITEL_Gallery_Lite_SupertonicSession_ARM64.apk
+          python3 - <<'PY'
+          import zipfile, pathlib
+          apk = next(pathlib.Path('dist').glob('*.apk'))
+          with zipfile.ZipFile(apk) as z:
+              libs = {n for n in z.namelist() if n.startswith('lib/')}
+              assert libs and all(n.startswith('lib/arm64-v8a/') for n in libs)
+              assert 'lib/arm64-v8a/libhitel_supertonic_session.so' in libs
+              assert b'HITEL_NATIVE_RT_PCM_READY' in z.read('lib/arm64-v8a/libsherpa-onnx-jni.so')
+          PY
+          echo "$SOURCE_SHA" > dist/source.sha
+      - uses: actions/upload-artifact@v4
+        with:
+          name: gallery-supertonic-session-arm64
+          path: dist/
