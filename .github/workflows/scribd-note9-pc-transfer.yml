@@ -1,54 +1,10 @@
-name: Note9 API29 post-save transfer validation
+name: Note9 API29 local-only diagnostics
 on:
-  push:
-    branches: [feature/scribd-note9-pc-transfer-20261128]
-    paths: ['android/scribdlocal/**', '.github/workflows/scribd-note9-pc-transfer.yml']
+  workflow_dispatch:
 permissions:
   contents: read
 jobs:
-  test:
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [ubuntu-24.04, windows-2025]
-    runs-on: ${{ matrix.os }}
-    timeout-minutes: 15
-    steps:
-      - uses: actions/setup-java@v4
-        with:
-          distribution: temurin
-          java-version: '17'
-      - uses: actions/setup-python@v5
-        with:
-          python-version: '3.12'
-      - name: Fetch exact source inputs
-        shell: python
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          import os,json,base64,hashlib,urllib.request,pathlib
-          root='android/scribdlocal/'
-          java=root+'src/com/hitel/scribdlocal/'
-          files=[java+x+'.java' for x in ('PcWire','PcPush','LocalPdfs','OfflineReadQueue','LocalPdfActivity','CacheFiles','CompletionGate')]
-          files += [root+'pc_receiver.py',root+'qa/test_pc_transfer.py',root+'qa/PcWireProbe.java']
-          for file in files:
-              url='https://api.github.com/repos/'+os.environ['GITHUB_REPOSITORY']+'/contents/'+file+'?ref='+os.environ['GITHUB_SHA']
-              req=urllib.request.Request(url,headers={'Authorization':'Bearer '+os.environ['GH_TOKEN'],'Accept':'application/vnd.github+json'})
-              with urllib.request.urlopen(req) as response: data=json.load(response)
-              raw=base64.b64decode(data['content'])
-              assert hashlib.sha1(b'blob '+str(len(raw)).encode()+b'\0'+raw).hexdigest()==data['sha']
-              p=pathlib.Path(file);p.parent.mkdir(parents=True,exist_ok=True);p.write_bytes(raw)
-      - name: Test Java and Python wire contract
-        shell: bash
-        env:
-          PC_TEST_CLASSES: ${{ github.workspace }}/work/tests
-        run: |
-          set -euo pipefail
-          mkdir -p work/tests
-          javac --release 8 -d work/tests android/scribdlocal/src/com/hitel/scribdlocal/PcWire.java android/scribdlocal/qa/PcWireProbe.java
-          python android/scribdlocal/qa/test_pc_transfer.py
   api29:
-    needs: test
     permissions:
       contents: write
     runs-on: ubuntu-24.04
@@ -69,8 +25,7 @@ jobs:
           import os,json,base64,hashlib,urllib.request,pathlib
           root='android/scribdlocal/'
           java=root+'src/com/hitel/scribdlocal/'
-          files=[java+x+'.java' for x in ('PcWire','PcPush','LocalPdfs','OfflineReadQueue','LocalPdfActivity','CacheFiles','CompletionGate')]
-          files += [root+'pc_receiver.py',root+'qa/test_pc_transfer.py',root+'qa/PcWireProbe.java']
+          files=[java+x+'.java' for x in ('LocalPdfs','OfflineReadQueue','LocalPdfActivity','CacheFiles','CompletionGate')]
           for file in files:
               url='https://api.github.com/repos/'+os.environ['GITHUB_REPOSITORY']+'/contents/'+file+'?ref='+os.environ['GITHUB_SHA']
               req=urllib.request.Request(url,headers={'Authorization':'Bearer '+os.environ['GH_TOKEN'],'Accept':'application/vnd.github+json'})
@@ -209,7 +164,7 @@ jobs:
           key="$RUNNER_TEMP/note9-debug.p12"
           trap 'rm -f "$key"' EXIT
           keytool -genkeypair -keystore "$key" -storetype PKCS12 -storepass android -keypass android -alias androiddebugkey -keyalg RSA -keysize 2048 -validity 10000 -dname 'CN=Android Debug,O=Android,C=US' -noprompt
-          apk=work/Scribd_16.24_Android10_PC_Push_Debug.apk
+          apk=work/Scribd_16.24_Android10_LocalOnly_Diagnostics.apk
           "$bt/zipalign" -P 16 -f 4 work/unsigned-debug.apk work/aligned-debug.apk
           "$bt/apksigner" sign --ks "$key" --ks-key-alias androiddebugkey --ks-pass pass:android --key-pass pass:android --out "$apk" work/aligned-debug.apk
           "$bt/apksigner" verify --verbose --print-certs "$apk" | tee work/signature.txt
@@ -218,5 +173,5 @@ jobs:
           grep -F "sdkVersion:'29'" work/debug-badging.txt
           grep -F 'application-debuggable' work/debug-badging.txt
           sha256sum "$apk" | tee work/apk-sha256.txt
-          tag="scribd-note9-pc-debug-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
-          gh release create "$tag" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --latest=false --title "Note9 API29 PC transport debug test" --notes "Disposable debug signing key, NOT the existing app certificate. Fresh test installation required. Physical device verification not performed." "$apk" work/signature.txt work/apk-sha256.txt work/debug-badging.txt
+          tag="scribd-note9-local-diagnostics-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
+          gh release create "$tag" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --latest=false --title "Note9 API29 local-only diagnostics" --notes "Disposable debug signing key, NOT the existing app certificate. Fresh test installation required. Physical device verification not performed." "$apk" work/signature.txt work/apk-sha256.txt work/debug-badging.txt

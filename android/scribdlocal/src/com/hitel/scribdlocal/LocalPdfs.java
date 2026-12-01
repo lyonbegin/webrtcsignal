@@ -54,7 +54,7 @@ public final class LocalPdfs {
       if(previous!=null)previous.uncaughtException(thread,error);
       else {android.os.Process.killProcess(android.os.Process.myPid());System.exit(10);}
     });
-    try { PcPush.init(app); } catch(Exception e) { error("PC_INIT_FAIL",e); }
+    log("LOCAL_ONLY_INIT PC transfer disabled");
   }
   private static void install(Activity a){
     try {
@@ -186,7 +186,6 @@ public final class LocalPdfs {
           Uri published=publish(source,temp);
           log("SAVE_OK doc="+source.id+" bytes="+expected+" pages="+pages+" uri="+published);
           toast("Scribd-Local 폴더에 저장했습니다.");
-          PcPush.saved(source.id,published,expected);
         }catch(Throwable t){error("SAVE_FAIL doc="+source.id,t);toast("PDF 저장 실패 · 로그를 확인해 주세요.");}
         finally{
           if(temp!=null)temp.delete();
@@ -235,7 +234,6 @@ public final class LocalPdfs {
   private static Uri publish(Source source,File file)throws Exception{
     log("DIAG_PUBLISH_ENTER doc="+source.id+" bytes="+file.length());
     SharedPreferences prefs=app.getSharedPreferences(PREFS,0);
-    String previous=prefs.getString("doc_"+source.id,null);
     String title=source.title.replaceAll("[\\\\/:*?\"<>|\\p{Cntrl}]","_").trim();
     if(title.length()>100)title=title.substring(0,100);
     if(title.isEmpty())title="Scribd";
@@ -258,8 +256,8 @@ public final class LocalPdfs {
       if(resolver.update(uri,values,null,null)!=1)throw new IOException("cannot publish PDF");
       complete=true;
       log("DIAG_PUBLISH_COMMIT doc="+source.id);
-      PcPush.recordPublished(prefs,source.id,uri,file.length());
-      if(previous!=null&&!previous.equals(uri.toString()))try{resolver.delete(Uri.parse(previous),null,null);}catch(Exception ignored){}
+      if(!prefs.edit().putString("doc_"+source.id,uri.toString()).putString("last_uri",uri.toString()).commit())
+        log("LOCAL_RECORD_PERSIST_FAIL doc="+source.id+" local file retained");
       return uri;
     }finally{log("DIAG_PUBLISH_EXIT doc="+source.id+" complete="+complete);if(!complete)resolver.delete(uri,null,null);}
   }
@@ -292,7 +290,7 @@ public final class LocalPdfs {
       .setPositiveButton("복사",(d,w)->{
         ((ClipboardManager)host.getSystemService(Context.CLIPBOARD_SERVICE)).setPrimaryClip(ClipData.newPlainText("Scribd_Local_Log",text));
         Toast.makeText(host,"로그를 복사했습니다.",Toast.LENGTH_SHORT).show();
-      }).setNeutralButton("PC 전송",(d,w)->PcPush.show(host)).setNegativeButton("닫기",null).show();
+      }).setNegativeButton("닫기",null).show();
   }
 }
 
