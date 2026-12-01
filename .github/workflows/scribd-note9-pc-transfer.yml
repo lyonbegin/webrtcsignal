@@ -56,6 +56,7 @@ jobs:
             api=$(python3 -c "from pathlib import Path; import sys; print({b'035':23,b'037':25,b'038':27,b'039':29}[Path(sys.argv[1]).read_bytes()[4:7]])" work/classes$n.dex)
             java -Xmx5g -jar work/smali-3.0.10-fat-release.jar assemble -a "$api" -j 4 -o work/trace$n.dex work/s$n
           done
+          java -Xmx5g -jar work/smali-3.0.10-fat-release.jar assemble -a 29 -j 4 -o work/trace11.dex work/s11
           python3 - <<'PY'
           import pathlib,struct
           for n in (4,5):
@@ -63,6 +64,9 @@ jobs:
               b=pathlib.Path(f'work/trace{n}.dex').read_bytes()
               assert a[:8]==b[:8] and struct.unpack_from('<I',b,88)[0]<=65535
               print('READER_DEX_VERIFIED',n,b[:8])
+          b=pathlib.Path('work/trace11.dex').read_bytes()
+          assert b[:8] in (b'dex\n035\0',b'dex\n037\0',b'dex\n038\0',b'dex\n039\0') and struct.unpack_from('<I',b,88)[0]<=65535
+          print('RELOCATED_DEX_VERIFIED',b[:8],struct.unpack_from('<I',b,88)[0])
           PY
       - name: Compile helpers against actual Android API 29
         shell: bash
@@ -161,15 +165,18 @@ jobs:
           for debug in (False,True):
               dest=pathlib.Path('work/unsigned-debug.apk' if debug else 'work/unsigned-normal.apk')
               with zipfile.ZipFile(base) as src,zipfile.ZipFile(dest,'w') as dst:
+                  assert 'classes11.dex' not in src.namelist(), 'unexpected existing classes11.dex'
                   for entry in src.infolist():
                       n=entry.filename
                       if re.fullmatch(r'META-INF/(?:MANIFEST\.MF|[^/]+\.(?:SF|RSA|DSA|EC))',n,re.I):continue
                       b=src.read(entry)
                       traces={'classes4.dex':pathlib.Path('work/trace4.dex'),'classes5.dex':pathlib.Path('work/trace5.dex')}
                       dst.writestr(entry, dex if n=='classes9.dex' else traces[n].read_bytes() if n in traces else patch(b) if debug and n=='AndroidManifest.xml' else b)
+                  dst.write('work/trace11.dex','classes11.dex',compress_type=zipfile.ZIP_STORED)
               with zipfile.ZipFile(base) as src,zipfile.ZipFile(dest) as dst:
                   assert dst.testzip() is None
-                  changed={n for n in dst.namelist() if src.read(n)!=dst.read(n)}
+                  assert set(dst.namelist())-set(src.namelist())=={'classes11.dex'}
+                  changed={n for n in dst.namelist() if n in src.namelist() and src.read(n)!=dst.read(n)}
                   assert changed==({'classes4.dex','classes5.dex','classes9.dex','AndroidManifest.xml'} if debug else {'classes4.dex','classes5.dex','classes9.dex'}),changed
                   print('APK_VARIANT',dest,'CHANGED',sorted(changed))
           PY

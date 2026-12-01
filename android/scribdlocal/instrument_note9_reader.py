@@ -16,7 +16,7 @@ targets={
  "MainMenuActivity":{"onCreate","onResume"},
 }
 must={("PDFViewFragment","N0"),("bzc","onDocumentLoaded"),("PdfDownloadWorker","y")}
-found=set(); plans=[]; records=[]; generated=[]
+found=set(); plans=[]; records=[]; generated=[]; relocated=[]
 method_re=re.compile(r"(?m)^(\.method[^\n]+)\n([\s\S]*?)^\.end method")
 def site(p,method,idx,pos,priority,label,reg=None,kind=None):
     p["sites"].append(dict(method=method,idx=idx,pos=pos,priority=priority,label=label,reg=reg,kind=kind))
@@ -24,7 +24,9 @@ for n in (4,5):
     src=root/f"s{n}"
     original=(root/f"classes{n}.dex").read_bytes()
     refs=struct.unpack_from("<I",original,88)[0]
-    budget=max(0,min(700,65535-refs-8))
+    # Move only instrumented classes out of crowded dex5; their names and methods stay unchanged.
+    budget=100000 if n==5 else max(0,65535-refs-8)
+    original_paths={str(f.relative_to(src)) for f in src.rglob('*.smali')}
     selected=[]
     for f in sorted(src.rglob("*.smali")):
         owner=f.stem
@@ -103,7 +105,21 @@ for n in (4,5):
         data=file.read_text()
         for start,end,new in sorted(changes,reverse=True):data=data[:start]+new+data[end:]
         file.write_text(data)
+        if n==5:
+            relative=file.relative_to(src)
+            dest=root/'s11'/relative
+            dest.parent.mkdir(parents=True,exist_ok=True)
+            assert not dest.exists(),str(dest)
+            file.rename(dest)
+            relocated.append(str(relative))
+    if n==5:
+        remaining={str(f.relative_to(src)) for f in src.rglob('*.smali')}
+        moved=set(relocated)
+        assert not remaining & moved and remaining | moved == original_paths
+        assert moved
+        print('RELOCATED_CLASSES',len(moved),sorted(moved))
     print("DEX_TRACE_BUDGET",n,"original_refs",refs,"sites",len(keep),"omitted",len(candidates)-len(keep))
+assert all(r['omitted']==0 for r in records), 'trace omissions'
 assert must<=found, ("missing critical functions",must-found)
 for owner,name in must:
     assert any(r["method"].startswith(owner+"."+name+"(") and r["sites"]>0 for r in records),("no instrumentation budget",owner,name)
@@ -116,5 +132,5 @@ for name,kind,label in generated:
     out.append(f"  public static void {name}({arg}){{try{{LocalPdfs.log({literal}{extra});}}catch(Throwable ignored){{}}}}")
 out.append("}")
 java.write_text("\n".join(out)+"\n")
-(root/"reader-trace-report.json").write_text(json.dumps(dict(methods=records,total_sites=len(generated),found=sorted(found)),indent=2))
+(root/"reader-trace-report.json").write_text(json.dumps(dict(methods=records,total_sites=len(generated),found=sorted(found),relocated=relocated),indent=2))
 print("READER_TRACE_SITES",len(generated))
