@@ -1,6 +1,9 @@
 name: Note9 API29 local-only diagnostics
 on:
   workflow_dispatch:
+  push:
+    branches: [fix/scribd-note9-save-diagnostics-20261201]
+    paths: ['.github/workflows/scribd-note9-pc-transfer.yml']
 permissions:
   contents: read
 jobs:
