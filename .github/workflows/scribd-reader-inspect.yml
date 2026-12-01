@@ -1,0 +1,54 @@
+name: Inspect exact Reader DEX
+on:
+  push:
+    branches: [fix/scribd-reader-preserve-20261201]
+    paths: ['.github/workflows/scribd-reader-inspect.yml']
+permissions:
+  contents: write
+jobs:
+  inspect:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Extract exact input methods
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p work/base work/current work/out
+          gh release download scribd-cachenext-api29-46138627669-1 -R "$GITHUB_REPOSITORY" -p Scribd_16.24_Android10_CacheNext_Skip_ListCountFree_Fix.apk -D work/base
+          gh release download scribd-note9-reader-trace-46601000357-1 -R "$GITHUB_REPOSITORY" -p Scribd_16.24_Android10_ReaderTrace.apk -D work/current
+          echo 'c5bc3bcf8a88b9d3cd6eb054f1da674d119415ef5cc590471ee7419e9bd65d78  work/base/Scribd_16.24_Android10_CacheNext_Skip_ListCountFree_Fix.apk' | sha256sum -c
+          gh release download 3.0.10 -R baksmali/smali -p baksmali-3.0.10-fat-release.jar -D work
+          python3 - <<'PY'
+          import zipfile,pathlib,subprocess,hashlib,json,os,urllib.request,base64
+          w=pathlib.Path('work'); summary={}
+          wanted={'PdfDownloadWorker','BaseDownloadWorker','PDFViewFragment','DocumentViewActivity','DocumentViewFragment','bzc','DefaultEphemeralMessagePresenter','DefaultDismissibleMessagePresenter','q6d','o6d','r6d','s6d'}
+          for variant in ('base','current'):
+              folder=w/variant; apk=next(folder.glob('*.apk'))
+              summary[variant]={'apk_sha256':hashlib.sha256(apk.read_bytes()).hexdigest(),'dex':{}}
+              with zipfile.ZipFile(apk) as z:
+                  for name in ('classes4.dex','classes5.dex','classes10.dex','classes11.dex'):
+                      if name not in z.namelist(): continue
+                      raw=z.read(name); dex=folder/name; dex.write_bytes(raw)
+                      summary[variant]['dex'][name]=hashlib.sha256(raw).hexdigest()
+                      out=folder/name.replace('.dex','')
+                      subprocess.run(['java','-Xmx4g','-jar',str(w/'baksmali-3.0.10-fat-release.jar'),'d','-j','4','-o',str(out),str(dex)],check=True)
+                      for f in out.rglob('*.smali'):
+                          if f.stem in wanted:
+                              dest=w/'out'/variant/f.relative_to(out);dest.parent.mkdir(parents=True,exist_ok=True);dest.write_bytes(f.read_bytes())
+          (w/'out'/'summary.json').write_text(json.dumps(summary,indent=2))
+          root='https://api.github.com/repos/'+os.environ['GITHUB_REPOSITORY']+'/contents/'
+          for file in sorted((w/'out').rglob('*')):
+              if not file.is_file(): continue
+              path='analysis/scribd-reader-preserve/'+str(file.relative_to(w/'out'))
+              payload={'message':'Record exact Reader DEX inspection: '+str(file.relative_to(w/'out')),'branch':os.environ['GITHUB_REF_NAME'],'content':base64.b64encode(file.read_bytes()).decode()}
+              req=urllib.request.Request(root+path,data=json.dumps(payload).encode(),method='PUT',headers={'Authorization':'Bearer '+os.environ['GH_TOKEN'],'Accept':'application/vnd.github+json'})
+              with urllib.request.urlopen(req) as r: json.load(r)
+          print(json.dumps(summary,indent=2))
+          PY
