@@ -11,7 +11,7 @@ jobs:
     permissions:
       contents: write
     runs-on: ubuntu-24.04
-    timeout-minutes: 15
+    timeout-minutes: 25
     steps:
       - uses: actions/setup-java@v4
         with:
@@ -29,6 +29,7 @@ jobs:
           root='android/scribdlocal/'
           java=root+'src/com/hitel/scribdlocal/'
           files=[java+x+'.java' for x in ('LocalPdfs','OfflineReadQueue','LocalPdfActivity','CacheFiles','CompletionGate')]
+          files += [root+'instrument_note9_reader.py']
           for file in files:
               url='https://api.github.com/repos/'+os.environ['GITHUB_REPOSITORY']+'/contents/'+file+'?ref='+os.environ['GITHUB_SHA']
               req=urllib.request.Request(url,headers={'Authorization':'Bearer '+os.environ['GH_TOKEN'],'Accept':'application/vnd.github+json'})
@@ -36,6 +37,33 @@ jobs:
               raw=base64.b64decode(data['content'])
               assert hashlib.sha1(b'blob '+str(len(raw)).encode()+b'\0'+raw).hexdigest()==data['sha']
               p=pathlib.Path(file);p.parent.mkdir(parents=True,exist_ok=True);p.write_bytes(raw)
+      - name: Instrument exact original Reader DEX with diagnostic-only hooks
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          mkdir -p work
+          gh release download scribd-cachenext-api29-46138627669-1 --repo "$GITHUB_REPOSITORY" -p Scribd_16.24_Android10_CacheNext_Skip_ListCountFree_Fix.apk -D work
+          echo 'c5bc3bcf8a88b9d3cd6eb054f1da674d119415ef5cc590471ee7419e9bd65d78  work/Scribd_16.24_Android10_CacheNext_Skip_ListCountFree_Fix.apk' | sha256sum -c
+          gh release download 3.0.10 -R baksmali/smali -p baksmali-3.0.10-fat-release.jar -p smali-3.0.10-fat-release.jar -D work
+          unzip -j work/Scribd_16.24_Android10_CacheNext_Skip_ListCountFree_Fix.apk classes4.dex classes5.dex -d work
+          for n in 4 5; do
+            java -Xmx5g -jar work/baksmali-3.0.10-fat-release.jar disassemble -j 4 -o work/s$n work/classes$n.dex
+          done
+          python3 android/scribdlocal/instrument_note9_reader.py work android/scribdlocal/src/com/hitel/scribdlocal/ReaderDexTrace.java
+          for n in 4 5; do
+            api=$(python3 -c "from pathlib import Path; import sys; print({b'035':23,b'037':25,b'038':27,b'039':29}[Path(sys.argv[1]).read_bytes()[4:7]])" work/classes$n.dex)
+            java -Xmx5g -jar work/smali-3.0.10-fat-release.jar assemble -a "$api" -j 4 -o work/trace$n.dex work/s$n
+          done
+          python3 - <<'PY'
+          import pathlib,struct
+          for n in (4,5):
+              a=pathlib.Path(f'work/classes{n}.dex').read_bytes()
+              b=pathlib.Path(f'work/trace{n}.dex').read_bytes()
+              assert a[:8]==b[:8] and struct.unpack_from('<I',b,88)[0]<=65535
+              print('READER_DEX_VERIFIED',n,b[:8])
+          PY
       - name: Compile helpers against actual Android API 29
         shell: bash
         run: |
@@ -59,8 +87,6 @@ jobs:
         run: |
           set -euo pipefail
           test "$(gh repo view "$GITHUB_REPOSITORY" --json visibility --jq .visibility)" = PRIVATE
-          gh release download scribd-cachenext-api29-46138627669-1 --repo "$GITHUB_REPOSITORY" -p Scribd_16.24_Android10_CacheNext_Skip_ListCountFree_Fix.apk -D work
-          echo 'c5bc3bcf8a88b9d3cd6eb054f1da674d119415ef5cc590471ee7419e9bd65d78  work/Scribd_16.24_Android10_CacheNext_Skip_ListCountFree_Fix.apk' | sha256sum -c
           sdk="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
           bt=$(find "$sdk/build-tools" -mindepth 1 -maxdepth 1 -type d | sort -V | tail -1)
           python3 - <<'PY'
@@ -139,11 +165,12 @@ jobs:
                       n=entry.filename
                       if re.fullmatch(r'META-INF/(?:MANIFEST\.MF|[^/]+\.(?:SF|RSA|DSA|EC))',n,re.I):continue
                       b=src.read(entry)
-                      dst.writestr(entry, dex if n=='classes9.dex' else patch(b) if debug and n=='AndroidManifest.xml' else b)
+                      traces={'classes4.dex':pathlib.Path('work/trace4.dex'),'classes5.dex':pathlib.Path('work/trace5.dex')}
+                      dst.writestr(entry, dex if n=='classes9.dex' else traces[n].read_bytes() if n in traces else patch(b) if debug and n=='AndroidManifest.xml' else b)
               with zipfile.ZipFile(base) as src,zipfile.ZipFile(dest) as dst:
                   assert dst.testzip() is None
                   changed={n for n in dst.namelist() if src.read(n)!=dst.read(n)}
-                  assert changed==({'classes9.dex','AndroidManifest.xml'} if debug else {'classes9.dex'}),changed
+                  assert changed==({'classes4.dex','classes5.dex','classes9.dex','AndroidManifest.xml'} if debug else {'classes4.dex','classes5.dex','classes9.dex'}),changed
                   print('APK_VARIANT',dest,'CHANGED',sorted(changed))
           PY
           for apk in work/unsigned-normal.apk work/unsigned-debug.apk; do
@@ -167,7 +194,7 @@ jobs:
           key="$RUNNER_TEMP/note9-debug.p12"
           trap 'rm -f "$key"' EXIT
           keytool -genkeypair -keystore "$key" -storetype PKCS12 -storepass android -keypass android -alias androiddebugkey -keyalg RSA -keysize 2048 -validity 10000 -dname 'CN=Android Debug,O=Android,C=US' -noprompt
-          apk=work/Scribd_16.24_Android10_LocalOnly_Diagnostics.apk
+          apk=work/Scribd_16.24_Android10_ReaderTrace.apk
           "$bt/zipalign" -P 16 -f 4 work/unsigned-debug.apk work/aligned-debug.apk
           "$bt/apksigner" sign --ks "$key" --ks-key-alias androiddebugkey --ks-pass pass:android --key-pass pass:android --out "$apk" work/aligned-debug.apk
           "$bt/apksigner" verify --verbose --print-certs "$apk" | tee work/signature.txt
@@ -176,5 +203,5 @@ jobs:
           grep -F "sdkVersion:'29'" work/debug-badging.txt
           grep -F 'application-debuggable' work/debug-badging.txt
           sha256sum "$apk" | tee work/apk-sha256.txt
-          tag="scribd-note9-local-diagnostics-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
-          gh release create "$tag" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --latest=false --title "Note9 API29 local-only diagnostics" --notes "Disposable debug signing key, NOT the existing app certificate. Fresh test installation required. Physical device verification not performed." "$apk" work/signature.txt work/apk-sha256.txt work/debug-badging.txt
+          tag="scribd-note9-reader-trace-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
+          gh release create "$tag" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --latest=false --title "Note9 API29 local-only diagnostics" --notes "Disposable debug signing key, NOT the existing app certificate. Fresh test installation required. Physical device verification not performed." "$apk" work/signature.txt work/apk-sha256.txt work/debug-badging.txt work/reader-trace-report.json

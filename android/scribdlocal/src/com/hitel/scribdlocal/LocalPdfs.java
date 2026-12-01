@@ -35,18 +35,19 @@ public final class LocalPdfs {
     OfflineReadQueue.init(app);
     log("INIT Scribd 16.24 local PDF build 1");
     application.registerActivityLifecycleCallbacks(new Application.ActivityLifecycleCallbacks(){
-      public void onActivityCreated(Activity a,Bundle b){}
-      public void onActivityStarted(Activity a){}
+      public void onActivityCreated(Activity a,Bundle b){activityTrace("CREATED",a);}
+      public void onActivityStarted(Activity a){activityTrace("STARTED",a);}
       public void onActivityResumed(Activity a){
+        activityTrace("RESUMED",a);
         OfflineReadQueue.onResumed(a);
         if(a.getClass().getName().startsWith("com.scribd.app.") &&
             !a.getClass().getName().contains("Splash"))
           a.getWindow().getDecorView().post(()->install(a));
       }
-      public void onActivityPaused(Activity a){OfflineReadQueue.onPaused(a);}
-      public void onActivityStopped(Activity a){}
-      public void onActivitySaveInstanceState(Activity a,Bundle b){}
-      public void onActivityDestroyed(Activity a){}
+      public void onActivityPaused(Activity a){activityTrace("PAUSED",a);OfflineReadQueue.onPaused(a);}
+      public void onActivityStopped(Activity a){activityTrace("STOPPED",a);}
+      public void onActivitySaveInstanceState(Activity a,Bundle b){activityTrace("SAVE_STATE",a);}
+      public void onActivityDestroyed(Activity a){activityTrace("DESTROYED",a);}
     });
     final Thread.UncaughtExceptionHandler previous=Thread.getDefaultUncaughtExceptionHandler();
     Thread.setDefaultUncaughtExceptionHandler((thread,error)->{
@@ -55,6 +56,11 @@ public final class LocalPdfs {
       else {android.os.Process.killProcess(android.os.Process.myPid());System.exit(10);}
     });
     log("LOCAL_ONLY_INIT PC transfer disabled");
+  }
+  private static void activityTrace(String event,Activity a){
+    try{String name=a.getClass().getSimpleName();Intent i=a.getIntent();
+      log("DIAG_ACTIVITY "+event+" class="+name+" instance="+Integer.toHexString(System.identityHashCode(a))+" finishing="+a.isFinishing()+" action="+(i==null?"none":i.getAction())+" hasData="+(i!=null&&i.getData()!=null));
+    }catch(Throwable t){error("DIAG_ACTIVITY_ERROR",t);}
   }
   private static void install(Activity a){
     try {
@@ -271,7 +277,7 @@ public final class LocalPdfs {
     if(app==null)return;
     try{
       File file=new File(app.getFilesDir(),"scribd_local.log");
-      if(file.length()>1048576){File old=new File(app.getFilesDir(),"scribd_local.previous.log");old.delete();file.renameTo(old);}
+      if(file.length()>8388608){File old=new File(app.getFilesDir(),"scribd_local.previous.log");old.delete();file.renameTo(old);}
       try(FileOutputStream out=new FileOutputStream(file,true)){
         out.write((new java.text.SimpleDateFormat("yyyy-MM-dd HH:mm:ss.SSS",Locale.ROOT).format(new Date())+" "+text+"\n").getBytes("UTF-8"));
       }

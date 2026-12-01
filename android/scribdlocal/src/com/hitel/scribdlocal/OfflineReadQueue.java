@@ -52,6 +52,7 @@ final class OfflineReadQueue {
     ids = raw.isEmpty() ? new String[0] : raw.split("\n");
     cursor = Math.max(0, Math.min(ids.length, prefs.getInt("cursor", 0)));
     status = ids.length == 0 ? "목록을 선택해 주세요." : "재개 대기";
+    LocalPdfs.log("DIAG_QUEUE_INIT "+diagnosticState());
   }
 
   static boolean isEnabled() { return enabled; }
@@ -89,14 +90,15 @@ final class OfflineReadQueue {
     }
     if (unique.isEmpty()) throw new java.io.IOException("No valid document IDs in list");
     String raw = android.text.TextUtils.join("\n", unique);
-    if (raw.equals(prefs.getString("ids", ""))) return;
+    if (raw.equals(prefs.getString("ids", ""))) {LocalPdfs.log("DIAG_IMPORT_SAME total="+unique.size()+" cursor="+cursor);return;}
     if (!prefs.edit().putString("ids", raw).putInt("cursor", 0).commit())
       throw new java.io.IOException("Cannot persist list");
     ids = raw.split("\n"); cursor = 0; status = "목록 확인 완료";
   }
 
   private static void start(Activity host) {
-    if (ids.length == 0 || cursor >= ids.length || inFlight) return;
+    LocalPdfs.log("DIAG_QUEUE_START host="+(host==null?"none":host.getClass().getSimpleName())+" "+diagnosticState());
+    if (ids.length == 0 || cursor >= ids.length || inFlight) {LocalPdfs.log("DIAG_QUEUE_START_RETURN "+diagnosticState());return;}
     if (!prefs.edit().putBoolean("enabled", true).commit()) {
       status = "오프라인 모드 저장 실패"; return;
     }
@@ -105,7 +107,8 @@ final class OfflineReadQueue {
   }
 
   private static void openCurrent(Activity host) {
-    if (!running || inFlight) return;
+    LocalPdfs.log("DIAG_OPEN_ENTER host="+(host==null?"none":host.getClass().getSimpleName())+" "+diagnosticState());
+    if (!running || inFlight) {LocalPdfs.log("DIAG_OPEN_RETURN "+diagnosticState());return;}
     if (cursor >= ids.length) { running = false; status = "열람 목록 완료"; return; }
     if (host == null || host.isFinishing() || host.isDestroyed()) {
       running = false; status = "화면 재개 필요"; return;
@@ -120,7 +123,7 @@ final class OfflineReadQueue {
     gate.begin(Integer.parseInt(ids[cursor]));
     completedReader.clear();
     LocalPdfs.log("QUEUE_OPEN cursor="+cursor+" doc="+ids[cursor]+" host="+host.getClass().getSimpleName());
-    try { host.startActivity(intent); }
+    try { host.startActivity(intent); LocalPdfs.log("DIAG_OPEN_DISPATCHED "+diagnosticState()); }
     catch (RuntimeException error) {
       LocalPdfs.error("QUEUE_OPEN_FAIL",error);
       skipCurrent("reader-open-failed");
