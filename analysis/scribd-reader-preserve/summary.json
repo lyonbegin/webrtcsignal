@@ -1,0 +1,19 @@
+{
+  "base": {
+    "apk_sha256": "c5bc3bcf8a88b9d3cd6eb054f1da674d119415ef5cc590471ee7419e9bd65d78",
+    "dex": {
+      "classes4.dex": "8c20f5a6423c0e5518ffbdbe830ea5abc792e305474fa07352377ca604528a5b",
+      "classes5.dex": "e0a2af0a23511e51d3b98af17155d61f4f6c04bb8ff5c62ea8a4774f07b74e4f",
+      "classes10.dex": "62548be6ec0d600ef8fbee2b5dcac5d6fbdf14d39adbd33b899b84bfa4d0fead"
+    }
+  },
+  "current": {
+    "apk_sha256": "0b36a94969537b75ec74d9e36dfc7d45666abd407fd8e7d2b0c1fd7d0bf67951",
+    "dex": {
+      "classes4.dex": "7d8cae8fcc6450541cfb9d0d07c5c0437787908f7e34c2610b70f760c4f57111",
+      "classes5.dex": "c7a1997be32ff134fb06d6fa22bdc720668c42d4ac2e0b96690330dbc0496e35",
+      "classes10.dex": "62548be6ec0d600ef8fbee2b5dcac5d6fbdf14d39adbd33b899b84bfa4d0fead",
+      "classes11.dex": "b6d1b95df9bf8d8bd5e5c4e942ee94465dab978acbfb3d47d13c7503ebdc1661"
+    }
+  }
+}
