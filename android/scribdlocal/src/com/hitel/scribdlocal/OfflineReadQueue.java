@@ -39,6 +39,7 @@ final class OfflineReadQueue {
   private static WeakReference<Activity> resumed = new WeakReference<>(null);
   private static WeakReference<Activity> completedReader = new WeakReference<>(null);
   private static final Runnable timeout = () -> {
+    LocalPdfs.log("DIAG_TIMEOUT "+diagnosticState());
     if (!inFlight) return;
     skipCurrent("timeout");
   };
@@ -54,6 +55,7 @@ final class OfflineReadQueue {
   }
 
   static boolean isEnabled() { return enabled; }
+  private static String diagnosticState(){return "cursor="+cursor+"/"+ids.length+" expected="+(cursor<ids.length?ids[cursor]:"none")+" enabled="+enabled+" running="+running+" inFlight="+inFlight+" "+gate.diagnosticState();}
 
   static void onResumed(Activity host) {
     if (!host.getClass().getName().startsWith("com.scribd.app.") || host.getClass().getName().contains("Splash")) return;
@@ -127,9 +129,11 @@ final class OfflineReadQueue {
 
   static void onLoaded(int docId, Activity reader) {
     MAIN.post(() -> {
-      if(!current(docId))return;
+      LocalPdfs.log("DIAG_QUEUE_LOADED doc="+docId+" "+diagnosticState());
+      if(!current(docId)){LocalPdfs.log("DIAG_QUEUE_LOADED_RETURN doc="+docId+" reason=not-current");return;}
       completedReader=new WeakReference<>(reader);
-      gate.reader(docId,gate.generation());
+      boolean accepted=gate.reader(docId,gate.generation());
+      LocalPdfs.log("DIAG_GATE_READER accepted="+accepted+" "+gate.diagnosticState());
       LocalPdfs.log("QUEUE_READER_READY doc="+docId);
       // Existing-cache reads do not run PdfDownloadWorker. Validate the same file
       // returned by the original reader, then use the common completion function.
@@ -140,7 +144,8 @@ final class OfflineReadQueue {
 
   static void onCacheCompleted(int docId) {
     MAIN.post(() -> {
-      if(!current(docId))return;
+      LocalPdfs.log("DIAG_QUEUE_WORKER doc="+docId+" "+diagnosticState());
+      if(!current(docId)){LocalPdfs.log("DIAG_QUEUE_WORKER_RETURN doc="+docId+" reason=not-current");return;}
       LocalPdfs.log("QUEUE_WORKER_COMPLETE doc="+docId);
       checkCache(docId,"worker-success");
     });
@@ -152,20 +157,25 @@ final class OfflineReadQueue {
 
   private static void checkCache(int docId,String origin) {
     final long token=gate.generation();
+    LocalPdfs.log("DIAG_CACHE_SUBMIT doc="+docId+" origin="+origin+" generation="+token);
     CHECKER.execute(() -> {
+      LocalPdfs.log("DIAG_CACHE_ENTER doc="+docId+" generation="+token);
       try {
         // Verified in classes4.dex: this is the same lookup PDFViewFragment.N0 uses.
         Class<?> lookup=Class.forName("vd6",false,app.getClassLoader());
         File content=(File)lookup.getMethod("r",int.class,Context.class).invoke(null,docId,app);
         long bytes=CacheFiles.checkedLength(content);
         MAIN.post(() -> {
-          if(!current(docId)||!gate.cache(docId,token))return;
+          boolean accepted=current(docId)&&gate.cache(docId,token);
+          LocalPdfs.log("DIAG_GATE_CACHE doc="+docId+" accepted="+accepted+" "+diagnosticState());
+          if(!accepted)return;
           LocalPdfs.log("QUEUE_CACHE_CONFIRMED doc="+docId+" bytes="+bytes+" source="+origin);
           completeIfReady(docId);
         });
       }catch(Exception error){
         MAIN.post(() -> {
-          if(!current(docId)||!gate.matches(docId,token))return;
+          LocalPdfs.error("DIAG_CACHE_ERROR doc="+docId,error);
+          if(!current(docId)||!gate.matches(docId,token)){LocalPdfs.log("DIAG_CACHE_ERROR_RETURN "+diagnosticState());return;}
           LocalPdfs.error("QUEUE_CACHE_CHECK doc="+docId,error);
           skipCurrent("cache-check-failed");
         });
@@ -174,6 +184,7 @@ final class OfflineReadQueue {
   }
 
   private static void completeIfReady(int docId) {
+    LocalPdfs.log("DIAG_GATE_READY doc="+docId+" "+diagnosticState());
     if(!current(docId)||!gate.ready())return;
     if(!prefs.edit().putInt("cursor",cursor+1).commit()) {
       MAIN.removeCallbacks(timeout); gate.cancel();
@@ -203,6 +214,7 @@ final class OfflineReadQueue {
   private static void skipCurrent(String reason) {
     if(!enabled||!running||!inFlight||cursor>=ids.length)return;
     String id=ids[cursor];
+    LocalPdfs.log("DIAG_SKIP reason="+reason+" "+diagnosticState());
     // Skipped documents are recorded separately; they are not marked as saved.
     boolean persisted=prefs.edit().putInt("cursor",cursor+1)
       .putString("skipped_"+id,reason).commit();
@@ -242,6 +254,17 @@ final class OfflineReadQueue {
     MAIN.removeCallbacks(timeout); status = "중지 · 현재 순번 유지";
   }
 
+  private static void resetCursor(){
+    if(running||inFlight||prefs==null)return;
+    int previous=cursor;
+    if(!prefs.edit().putInt("cursor",0).commit()){
+      status="진행 순번 초기화 실패";LocalPdfs.log("DIAG_RESET_FAIL old="+previous);return;
+    }
+    stop(); completedReader.clear(); cursor=0;
+    status="진행 순번 초기화 완료 · 시작 대기";
+    LocalPdfs.log("DIAG_RESET_CURSOR old="+previous+" new=0 total="+ids.length);
+  }
+
   static void show(Activity host) {
     if (host.isFinishing() || host.isDestroyed() || prefs == null) return;
     LinearLayout layout = new LinearLayout(host); layout.setOrientation(LinearLayout.VERTICAL);
@@ -265,7 +288,14 @@ final class OfflineReadQueue {
     go.setOnClickListener(v -> { if (!running && !inFlight && ids.length > 0) { dialog.dismiss(); start(host); } });
     Button hold = new Button(host); hold.setText("일시정지"); hold.setOnClickListener(v -> pause());
     Button end = new Button(host); end.setText("중지"); end.setOnClickListener(v -> stop());
-    layout.addView(select); layout.addView(go); layout.addView(hold); layout.addView(end);
+    Button reset = new Button(host); reset.setText("진행 순번 초기화");
+    reset.setOnClickListener(v -> {
+      if(running||inFlight)return;
+      new AlertDialog.Builder(host).setTitle("진행 순번 초기화")
+        .setMessage("목록 순번만 0으로 되돌립니다. 기존 PDF, 저장 기록, 실패 기록 및 PC 전송 기록은 유지합니다.")
+        .setNegativeButton("취소",null).setPositiveButton("초기화",(d,w)->resetCursor()).show();
+    });
+    layout.addView(select); layout.addView(go); layout.addView(hold); layout.addView(end); layout.addView(reset);
     Runnable refresh = new Runnable() {
       public void run() {
         if (!dialog.isShowing() || host.isFinishing() || host.isDestroyed()) return;
@@ -273,6 +303,7 @@ final class OfflineReadQueue {
         progress.setMax(ids.length); progress.setProgress(cursor);
         current.setText(cursor < ids.length ? "현재 순번: " + (cursor + 1) + " · ID: " + ids[cursor] : "현재 순번: -");
         detail.setText(status + "\n남은 자료: " + (ids.length-cursor));
+        reset.setEnabled(!running && !inFlight && ids.length>0 && cursor>0);
         select.setEnabled(!running && !inFlight); go.setEnabled(!running && !inFlight && ids.length>0 && cursor<ids.length);
         MAIN.postDelayed(this, 1000);
       }

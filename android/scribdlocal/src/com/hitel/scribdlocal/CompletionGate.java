@@ -23,6 +23,7 @@ final class CompletionGate {
     loaded=true; return true;
   }
   boolean ready() { return active && cached && loaded; }
+  String diagnosticState() { return "generation="+generation+" doc="+documentId+" active="+active+" cached="+cached+" loaded="+loaded+" ready="+ready(); }
   void finish() { active=false; }
   void cancel() { active=false; generation++; }
 }

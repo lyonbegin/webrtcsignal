@@ -111,7 +111,9 @@ public final class LocalPdfs {
   }
   public static void stageFile(Object fragment,File file){stage(fragment,file,null);}
   public static void stageProvider(Object fragment,Object provider){stage(fragment,null,provider);}
+  private static String fragmentTag(Object fragment){return fragment==null?"null":fragment.getClass().getSimpleName()+"@"+Integer.toHexString(System.identityHashCode(fragment));}
   private static void stage(Object fragment,File file,Object provider){
+    log("DIAG_STAGE_ENTER fragment="+fragmentTag(fragment)+" filePresent="+(file!=null)+" providerPresent="+(provider!=null));
     try {
       int id=fragment.getClass().getField("H").getInt(fragment);
       Activity host=(Activity)fragment.getClass().getMethod("getActivity").invoke(fragment);
@@ -123,12 +125,14 @@ public final class LocalPdfs {
   }
   /** Called only after PSPDFKit reports the original PDF has loaded successfully. */
   public static void loaded(Object fragment){
+    log("DIAG_LOADED_ENTER fragment="+fragmentTag(fragment));
     // Queue notification must not depend on the separate export's SOURCES/ACTIVE maps.
     readerLoaded(fragment);
     final Source source;
     synchronized(SOURCES){source=SOURCES.remove(fragment);}
-    if(source==null||app==null)return;
-    synchronized(ACTIVE){if(!ACTIVE.add(source.id))return;}
+    log("DIAG_LOADED_SOURCE fragment="+fragmentTag(fragment)+" doc="+(source==null?"none":source.id)+" appReady="+(app!=null));
+    if(source==null||app==null){log("DIAG_LOADED_RETURN reason="+(source==null?"source-null":"app-null"));return;}
+    synchronized(ACTIVE){if(!ACTIVE.add(source.id)){log("DIAG_LOADED_RETURN doc="+source.id+" reason=already-active");return;}}
     Object isolated=null;
     try {
       if(source.provider!=null){
@@ -140,7 +144,9 @@ public final class LocalPdfs {
         isolated=type.getConstructor(byte[].class,int.class).newInstance(key,id);
       }
       final Object reader=isolated;
+      log("DIAG_WRITER_SUBMIT doc="+source.id);
       WRITER.execute(()->{
+        log("DIAG_WRITER_ENTER doc="+source.id);
         File temp=null;
         try {
           temp=File.createTempFile("scribd-local-", ".part",app.getCacheDir());
@@ -176,6 +182,7 @@ public final class LocalPdfs {
               PdfRenderer pdf=new PdfRenderer(fd)){
             pages=pdf.getPageCount();if(pages<1)throw new IOException("PDF has no pages");
           }
+          log("DIAG_VALIDATION_OK doc="+source.id+" bytes="+expected+" pages="+pages);
           Uri published=publish(source,temp);
           log("SAVE_OK doc="+source.id+" bytes="+expected+" pages="+pages+" uri="+published);
           toast("Scribd-Local 폴더에 저장했습니다.");
@@ -188,6 +195,7 @@ public final class LocalPdfs {
             try{Arrays.fill((byte[])reader.getClass().getField("d").get(reader),(byte)0);}catch(Throwable ignored){}
           }
           synchronized(ACTIVE){ACTIVE.remove(source.id);}
+          log("DIAG_WRITER_EXIT doc="+source.id);
         }
       });
     }catch(Throwable t){
@@ -215,14 +223,17 @@ public final class LocalPdfs {
     try { OfflineReadQueue.onDocumentError(documentId); }catch(Throwable t){error("QUEUE_ERROR",t);}
   }
   private static void readerLoaded(Object fragment){
-    if(!OfflineReadQueue.isEnabled())return;
+    log("DIAG_READER_CALLBACK_ENTER fragment="+fragmentTag(fragment)+" enabled="+OfflineReadQueue.isEnabled());
+    if(!OfflineReadQueue.isEnabled()){log("DIAG_READER_CALLBACK_RETURN reason=disabled");return;}
     try {
       int id=fragment.getClass().getField("H").getInt(fragment);
       Activity reader=(Activity)fragment.getClass().getMethod("getActivity").invoke(fragment);
+      log("DIAG_READER_CALLBACK doc="+id+" host="+(reader==null?"null":reader.getClass().getSimpleName()));
       OfflineReadQueue.onLoaded(id,reader);
     }catch(Throwable t){error("READER_CALLBACK",t);}
   }
   private static Uri publish(Source source,File file)throws Exception{
+    log("DIAG_PUBLISH_ENTER doc="+source.id+" bytes="+file.length());
     SharedPreferences prefs=app.getSharedPreferences(PREFS,0);
     String previous=prefs.getString("doc_"+source.id,null);
     String title=source.title.replaceAll("[\\\\/:*?\"<>|\\p{Cntrl}]","_").trim();
@@ -235,6 +246,7 @@ public final class LocalPdfs {
     values.put(MediaStore.MediaColumns.IS_PENDING,1);
     ContentResolver resolver=app.getContentResolver();
     Uri uri=resolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI,values);
+    log("DIAG_PUBLISH_INSERT doc="+source.id+" success="+(uri!=null));
     if(uri==null)throw new IOException("cannot create Downloads file");
     boolean complete=false;
     try{
@@ -245,10 +257,11 @@ public final class LocalPdfs {
       values.clear();values.put(MediaStore.MediaColumns.IS_PENDING,0);
       if(resolver.update(uri,values,null,null)!=1)throw new IOException("cannot publish PDF");
       complete=true;
+      log("DIAG_PUBLISH_COMMIT doc="+source.id);
       PcPush.recordPublished(prefs,source.id,uri,file.length());
       if(previous!=null&&!previous.equals(uri.toString()))try{resolver.delete(Uri.parse(previous),null,null);}catch(Exception ignored){}
       return uri;
-    }finally{if(!complete)resolver.delete(uri,null,null);}
+    }finally{log("DIAG_PUBLISH_EXIT doc="+source.id+" complete="+complete);if(!complete)resolver.delete(uri,null,null);}
   }
   static void toast(String text){MAIN.post(()->Toast.makeText(app,text,Toast.LENGTH_LONG).show());}
   static void error(String stage,Throwable error){
