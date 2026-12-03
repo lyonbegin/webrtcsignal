@@ -106,10 +106,25 @@ public final class Probe {
     private static String safeErrorText(Object value) {
         if(value==null)return "null";
         if(!(value instanceof String))return "type="+type(value);
-        String s=(String)value;String low=s.toLowerCase(java.util.Locale.ROOT);
-        String[] tags={"bad request","unauthorized","forbidden","not found","too many requests","internal server error","service unavailable","invalid token","expired token","access denied","not authorized","not available","not permitted","permission denied","authentication required","subscription required","document deleted","rate limit"};
-        for(String tag:tags)if(low.contains(tag))return "category="+tag.replace(' ','_')+" length="+s.length();
-        return "category=OTHER length="+s.length();
+        String s=(String)value;
+        String text=s.replaceAll("[\\p{Cntrl}]"," ")
+            .replaceAll("(?i)\\b(?:https?://)\\S+","[URL_REDACTED]")
+            .replaceAll("(?i)\\b(Bearer|Basic)\\s+[A-Za-z0-9._+/=-]+","$1 [REDACTED]")
+            .replaceAll("(?i)(\\b(?:api[_-]?key|session[_-]?key|api[_-]?sig|token|authorization|cookie|password|secret|credential)\\b\\s*[:=]\\s*)(?:\"[^\"]*\"|'[^']*'|[^\\s,;]+)","$1[REDACTED]")
+            .replaceAll("[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\\.[A-Za-z]{2,}","[EMAIL_REDACTED]")
+            .replaceAll("(?<![A-Za-z0-9])[A-Za-z0-9_+/=.-]{24,}(?![A-Za-z0-9])","[REDACTED]");
+        if(text.length()>600)text=text.substring(0,600)+" [TRUNCATED]";
+        return "length="+s.length()+" text=\""+text.replace("\"","'")+"\"";
+    }
+    private static String reasonName(Object reason){
+        if(!(reason instanceof Number))return "UNKNOWN";
+        switch(((Number)reason).intValue()){
+            case 1:return "CONNECTION_ERROR";
+            case 2:return "JSON_PARSE_FAILED";
+            case 3:return "SERVER_RETURNED_ERROR";
+            case 4:return "INVALID_DATA";
+            default:return "UNKNOWN";
+        }
     }
     private static Object readField(Object obj,String key) {
         try{return obj==null?null:field(obj,key).get(obj);}catch(Throwable ignored){return null;}
@@ -118,7 +133,7 @@ public final class Probe {
         try{
             if(info==null || !info.getClass().getName().equals("mu7"))return;
             Object reason=readField(info,"a"), code=readField(info,"c"), status=readField(info,"d"), cause=readField(info,"b"), data=readField(info,"e");
-            emit("API_FAILURE "+label+" reasonCode="+(reason instanceof Number?reason:"unknown")+" errorCode="+(code instanceof Number?code:"unknown")+" statusLine="+safeErrorText(status)+" originalException="+type(cause));
+            emit("API_FAILURE "+label+" reasonCode="+(reason instanceof Number?reason:"unknown")+" reasonName="+reasonName(reason)+" errorCode="+(code instanceof Number?code:"unknown")+" statusLine="+safeErrorText(status)+" originalException="+type(cause));
             if(data!=null&&data.getClass().getName().equals("sqg")){
                 Object sc=readField(data,"code");
                 emit("API_FAILURE_DATA "+label+" serverCode="+(sc instanceof Number?sc:"unknown")+" serverMessage="+safeErrorText(readField(data,"message")));
