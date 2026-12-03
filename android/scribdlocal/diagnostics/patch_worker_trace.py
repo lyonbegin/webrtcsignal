@@ -12,7 +12,8 @@ NETWORK="Lyxd;"
 TARGETS={
  WORKER: {"y(Lscf;Low4;)Ljava/lang/Object;","C(Low4;)Ljava/lang/Object;","B(Low4;)Ljava/lang/Object;","D(Ljava/io/InputStream;Low4;)Ljava/lang/Object;"},
  BASEWORKER: {"j(Lmw4;)Ljava/lang/Object;","o(Ljava/lang/String;)Lfza;","e(Ljava/lang/Exception;IZLjava/lang/String;Ljava/lang/String;IIZLh81;Lba;)Ljava/lang/Object;"},
- NETWORK: {"I(ILow4;)Ljava/lang/Object;","H(ILjava/lang/String;Low4;)Ljava/lang/Object;"},
+ NETWORK: {"I(ILow4;)Ljava/lang/Object;","H(ILjava/lang/String;Low4;)Ljava/lang/Object;","k0(Lm60;Ljava/lang/String;)Ljava/lang/Object;"},
+ "Ll30;": {"f(Ld30;Ljava/net/URL;Ljava/util/TreeMap;)Lokhttp3/Request;"},
  LOCAL: {"onDocumentError(I)V","onCacheCompleted(I)V","onReaderMessage(Ljava/lang/Object;)V"},
  QUEUE: {"onDocumentError(I)V","onCacheCompleted(I)V","onUnavailable()V"},
 }
@@ -80,9 +81,18 @@ def wrap(path,descriptor,targets,ui=False):
                 proto=a if a in ("Z","F") else "I"
                 enter.extend([f"    move/from16 v3, p{pi}",f"    invoke-static {{v1, v3}}, {PROBE}->argScalar(Ljava/lang/String;{proto})V"])
             pi+=2 if a in ("J","D") else 1
+        if descriptor=="Ll30;" and name=="f":
+            assert static
+            enter.append(f"    invoke-static {{p1, p2}}, {PROBE}->requestParams(Ljava/lang/Object;Ljava/lang/Object;)V")
+        if descriptor==NETWORK and name=="k0":
+            assert static
+            enter.append(f"    invoke-static {{p0, p1}}, {PROBE}->apiResult(Ljava/lang/Object;Ljava/lang/String;)V")
         result=["    const/4 v0, 0x0"] if ret=="V" else ["    move-result-object v0"]
+        post=[]
+        if descriptor=="Ll30;" and name=="f":
+            post.append(f"    invoke-static {{p1, v0}}, {PROBE}->requestHeaders(Ljava/lang/Object;Ljava/lang/Object;)V")
         retline="    return-void" if ret=="V" else "    return-object v0"
-        wrapper="\n".join([f".method {flags} {sig}","    .locals 5",*enter,"    :try_start_diag",call,*result,"    :try_end_diag","    .catchall {:try_start_diag .. :try_end_diag} :catch_diag",f'    const-string v1, "{label}"',f"    invoke-static {{v1, v0}}, {PROBE}->exit(Ljava/lang/String;Ljava/lang/Object;)V",retline,"    :catch_diag","    move-exception v0",f'    const-string v1, "{label}"',f"    invoke-static {{v1, v0}}, {PROBE}->error(Ljava/lang/String;Ljava/lang/Throwable;)V","    throw v0",".end method"])
+        wrapper="\n".join([f".method {flags} {sig}","    .locals 5",*enter,"    :try_start_diag",call,*result,"    :try_end_diag","    .catchall {:try_start_diag .. :try_end_diag} :catch_diag",*post,f'    const-string v1, "{label}"',f"    invoke-static {{v1, v0}}, {PROBE}->exit(Ljava/lang/String;Ljava/lang/Object;)V",retline,"    :catch_diag","    move-exception v0",f'    const-string v1, "{label}"',f"    invoke-static {{v1, v0}}, {PROBE}->error(Ljava/lang/String;Ljava/lang/Throwable;)V","    throw v0",".end method"])
         renamed=match.group().replace(".method "+header,".method "+flags+" "+body_sig,1)
         seen.add(sig);added.append(label+" "+sig)
         return renamed+"\n\n"+wrapper
@@ -115,7 +125,7 @@ def main():
                 found.add(d)
                 target=sub/(d[1:-1]+".smali")
                 n+=wrap(target,d,TARGETS.get(d,set()),d not in TARGETS)
-                if entry.filename=='classes5.dex':
+                if entry.filename in ('classes.dex','classes5.dex'):
                     dest=moved_root/(d[1:-1]+'.smali'); dest.parent.mkdir(parents=True,exist_ok=True)
                     target.rename(dest); print('MOVED_FOR_DEX_LIMIT',d,flush=True)
             out=x.work/("diag-"+entry.filename)
