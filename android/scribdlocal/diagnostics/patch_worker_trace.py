@@ -45,7 +45,7 @@ def wrap(path,descriptor,targets,ui=False):
         count=(0 if static else 1)+sum(2 if a in ("J","D") else 1 for a in argtypes)
         bodyname="hitelDiagBody_"+name
         body_sig=bodyname+"("+args+")"+ret
-        label=descriptor+"->"+name
+        label=descriptor+"->"+sig
         if body_sig in source:raise ValueError("Already instrumented: "+sig)
         invoke="invoke-static" if static else "invoke-direct" if "private" in flags.split() else "invoke-virtual"
         if count:call=f"    {invoke}/range {{p0 .. p{count-1}}}, {descriptor}->{body_sig}"
@@ -57,8 +57,10 @@ def wrap(path,descriptor,targets,ui=False):
         if descriptor==BASEWORKER and name=="e":
             enter.append(f"    invoke-static {{v1, p1}}, {PROBE}->error(Ljava/lang/String;Ljava/lang/Throwable;)V")
         if descriptor==LOCAL and name=="onReaderMessage":
-            enter.append(f"    invoke-static {{v1, p0}}, {PROBE}->value(Ljava/lang/String;Ljava/lang/Object;)V")
+            enter.append(f"    invoke-static {{v1, p{0 if static else 1}}}, {PROBE}->value(Ljava/lang/String;Ljava/lang/Object;)V")
         names={
+            ("Ll30;","f"):["requestContext","url","parameters"],
+            ("Lyxd;","k0"):["apiResult","stageLabel"],
             ("Lyxd;","I"):["docId","continuation"],
             ("Lyxd;","H"):["docId","downloadToken","continuation"],
             (WORKER,"y"):["requestContext","continuation"],
