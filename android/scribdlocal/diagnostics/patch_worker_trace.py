@@ -57,9 +57,32 @@ def wrap(path,descriptor,targets,ui=False):
             enter.append(f"    invoke-static {{v1, p1}}, {PROBE}->error(Ljava/lang/String;Ljava/lang/Throwable;)V")
         if descriptor==LOCAL and name=="onReaderMessage":
             enter.append(f"    invoke-static {{v1, p0}}, {PROBE}->value(Ljava/lang/String;Ljava/lang/Object;)V")
+        names={
+            ("Lyxd;","I"):["docId","continuation"],
+            ("Lyxd;","H"):["docId","downloadToken","continuation"],
+            (WORKER,"y"):["requestContext","continuation"],
+            (WORKER,"B"):["continuation"],(WORKER,"C"):["continuation"],(WORKER,"D"):["inputStream","continuation"],
+            (BASEWORKER,"j"):["continuation"],(BASEWORKER,"o"):["errorString"],
+            (BASEWORKER,"e"):["exception","int1","flag1","string1","string2","int2","int3","flag2","context","continuation"],
+            (LOCAL,"onReaderMessage"):["message"],
+            (LOCAL,"onDocumentError"):["docId"],(LOCAL,"onCacheCompleted"):["docId"],
+            (QUEUE,"onDocumentError"):["docId"],(QUEUE,"onCacheCompleted"):["docId"],
+        }.get((descriptor,name),[])
+        pi=0 if static else 1
+        for index,a in enumerate(argtypes):
+            arglabel=label+" arg["+str(index)+"] "+(names[index] if index<len(names) else "param"+str(index))+" declared="+a
+            enter.append(f'    const-string v1, "{arglabel}"')
+            if a.startswith(("L","[")):
+                enter.extend([f"    move-object/from16 v3, p{pi}",f"    invoke-static {{v1, v3}}, {PROBE}->argObject(Ljava/lang/String;Ljava/lang/Object;)V"])
+            elif a in ("J","D"):
+                enter.extend([f"    move-wide/from16 v3, p{pi}",f"    invoke-static {{v1, v3, v4}}, {PROBE}->argWide(Ljava/lang/String;{a})V"])
+            else:
+                proto=a if a in ("Z","F") else "I"
+                enter.extend([f"    move/from16 v3, p{pi}",f"    invoke-static {{v1, v3}}, {PROBE}->argScalar(Ljava/lang/String;{proto})V"])
+            pi+=2 if a in ("J","D") else 1
         result=["    const/4 v0, 0x0"] if ret=="V" else ["    move-result-object v0"]
         retline="    return-void" if ret=="V" else "    return-object v0"
-        wrapper="\n".join([f".method {flags} {sig}","    .locals 3",*enter,"    :try_start_diag",call,*result,"    :try_end_diag","    .catchall {:try_start_diag .. :try_end_diag} :catch_diag",f'    const-string v1, "{label}"',f"    invoke-static {{v1, v0}}, {PROBE}->exit(Ljava/lang/String;Ljava/lang/Object;)V",retline,"    :catch_diag","    move-exception v0",f'    const-string v1, "{label}"',f"    invoke-static {{v1, v0}}, {PROBE}->error(Ljava/lang/String;Ljava/lang/Throwable;)V","    throw v0",".end method"])
+        wrapper="\n".join([f".method {flags} {sig}","    .locals 5",*enter,"    :try_start_diag",call,*result,"    :try_end_diag","    .catchall {:try_start_diag .. :try_end_diag} :catch_diag",f'    const-string v1, "{label}"',f"    invoke-static {{v1, v0}}, {PROBE}->exit(Ljava/lang/String;Ljava/lang/Object;)V",retline,"    :catch_diag","    move-exception v0",f'    const-string v1, "{label}"',f"    invoke-static {{v1, v0}}, {PROBE}->error(Ljava/lang/String;Ljava/lang/Throwable;)V","    throw v0",".end method"])
         renamed=match.group().replace(".method "+header,".method "+flags+" "+body_sig,1)
         seen.add(sig);added.append(label+" "+sig)
         return renamed+"\n\n"+wrapper
