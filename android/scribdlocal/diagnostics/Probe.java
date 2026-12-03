@@ -47,10 +47,81 @@ public final class Probe {
     public static void exit(String method,Object result) { try { emit("RETURN "+method+" "+details(result)); }catch(Throwable ignored){} }
     public static void value(String method,Object value) { try { emit("VALUE "+method+" "+details(value)); }catch(Throwable ignored){} }
     public static void number(String method,int value) { try { emit("DOC "+method+" docId="+value); }catch(Throwable ignored){} }
+    private static String targetPath(Object url) {
+        if(!(url instanceof java.net.URL))return null;
+        String p=((java.net.URL)url).getPath();
+        if(p!=null && (p.endsWith("/documents/access_token")||p.endsWith("/documents/download"))) return p;
+        return null;
+    }
+    private static String secretState(Object v){
+        if(v==null)return "state=NULL";
+        if(v instanceof String){String s=(String)v;return "state="+(s.isEmpty()?"EMPTY":"PRESENT")+" length="+s.length()+" value=[REDACTED]";}
+        return "state=PRESENT type="+type(v)+" value=[REDACTED]";
+    }
+    private static String visibleParam(Object v){
+        if(v==null)return "state=NULL";
+        if(v instanceof Number || v instanceof Boolean)return "state=PRESENT value="+v;
+        if(v instanceof String){
+            String s=(String)v;
+            if(s.isEmpty())return "state=EMPTY length=0";
+            if(s.matches("[A-Za-z0-9_. -]{1,48}"))return "state=PRESENT value="+s;
+        }
+        return secretState(v);
+    }
+    public static void requestParams(Object url,Object parameters){
+        try{
+            String path=targetPath(url); if(path==null || !(parameters instanceof java.util.Map))return;
+            java.util.Map<?,?> map=(java.util.Map<?,?>)parameters;
+            emit("API_REQUEST path="+path+" method=GET count="+map.size());
+            String[] publicKeys={"document_id","locale","client_version","app_version","brand","device_type","platform_version"};
+            String[] sensitiveKeys={"api_key","session_key","uuid","machine_uuid","api_sig","token"};
+            for(String key:publicKeys)emit("API_PARAM path="+path+" key="+key+" "+(map.containsKey(key)?visibleParam(map.get(key)):"state=MISSING"));
+            for(String key:sensitiveKeys)emit("API_PARAM path="+path+" key="+key+" "+(map.containsKey(key)?secretState(map.get(key)):"state=MISSING"));
+        }catch(Throwable ignored){}
+    }
+    public static void requestHeaders(Object url,Object request) {
+        try{
+            String path=targetPath(url);if(path==null||request==null)return;
+            java.lang.reflect.Method getter=request.getClass().getMethod("header",String.class);
+            for(String name:new String[]{"Authorization","Cookie","If-None-Match","If-Modified-Since","X-Api-Start"})
+                emit("API_HEADER path="+path+" name="+name+" "+secretState(getter.invoke(request,name)));
+        }catch(Throwable ignored){}
+    }
+    private static String safeErrorText(Object value) {
+        if(value==null)return "null";
+        if(!(value instanceof String))return "type="+type(value);
+        String s=(String)value;String low=s.toLowerCase(java.util.Locale.ROOT);
+        String[] tags={"bad request","unauthorized","forbidden","not found","too many requests","internal server error","service unavailable","invalid token","expired token","access denied","not authorized","not available","not permitted","permission denied","authentication required","subscription required","document deleted","rate limit"};
+        for(String tag:tags)if(low.contains(tag))return "category="+tag.replace(' ','_')+" length="+s.length();
+        return "category=OTHER length="+s.length();
+    }
+    private static Object readField(Object obj,String key) {
+        try{return obj==null?null:field(obj,key).get(obj);}catch(Throwable ignored){return null;}
+    }
+    private static void failureInfo(String label,Object info){
+        try{
+            if(info==null || !info.getClass().getName().equals("mu7"))return;
+            Object reason=readField(info,"a"), code=readField(info,"c"), status=readField(info,"d"), cause=readField(info,"b"), data=readField(info,"e");
+            emit("API_FAILURE "+label+" reasonCode="+(reason instanceof Number?reason:"unknown")+" errorCode="+(code instanceof Number?code:"unknown")+" statusLine="+safeErrorText(status)+" originalException="+type(cause));
+            if(data!=null&&data.getClass().getName().equals("sqg")){
+                Object sc=readField(data,"code");
+                emit("API_FAILURE_DATA "+label+" serverCode="+(sc instanceof Number?sc:"unknown")+" serverMessage="+safeErrorText(readField(data,"message")));
+            }
+        }catch(Throwable ignored){}
+    }
+    public static void apiResult(Object result,String label){
+        try{
+            if(!"Load Document Download Token Get".equals(label)&&!"Document Download Get".equals(label))return;
+            Object success=readField(result,"a");
+            emit("API_RESULT stage="+label+" success="+(success instanceof Boolean?success:"unknown")+" resultType="+type(readField(result,"c")));
+            if(Boolean.FALSE.equals(success))failureInfo(label,readField(result,"b"));
+        }catch(Throwable ignored){}
+    }
     public static void error(String method,Throwable t) {
         try {
             for(int depth=0;t!=null&&depth<4;depth++,t=t.getCause()){
                 String msg="THROW "+method+" depth="+depth+" class="+type(t);
+                if(t.getClass().getName().equals("e60"))failureInfo(method,readField(t,"a"));
                 for(String name:new String[]{"code","getCode","getStatusCode"}) {
                     try { Object v=t.getClass().getMethod(name).invoke(t); if(v instanceof Number){int code=((Number)v).intValue(); if(code>=100&&code<=599){msg+=" httpStatus="+code;break;}} }catch(Throwable ignored){}
                 }
