@@ -75,13 +75,14 @@ def main():
     a.add_argument("--apk",required=True,type=P);a.add_argument("--baksmali",required=True,type=P);a.add_argument("--smali",required=True,type=P);a.add_argument("--probe",required=True,type=P);a.add_argument("--out",required=True,type=P);a.add_argument("--work",required=True,type=P)
     x=a.parse_args();x.work.mkdir(parents=True,exist_ok=True)
     assert hashlib.sha256(x.apk.read_bytes()).hexdigest()==BASE,"Unexpected input APK"
-    replacements={}; found=set(); n=0; maxdex=1
+    replacements={}; extra_dex=[]; found=set(); n=0; maxdex=1; original_classes=set()
+    moved_root=x.work/'moved-targets'; moved_root.mkdir(exist_ok=True)
     with zipfile.ZipFile(x.apk) as src:
         for entry in src.infolist():
             m=re.fullmatch(r"classes(\d*)\.dex",entry.filename)
             if not m:continue
             maxdex=max(maxdex,int(m.group(1) or 1))
-            data=src.read(entry);descriptors=classes(data)
+            data=src.read(entry);descriptors=classes(data); original_classes.update(descriptors)
             hits=[d for d in descriptors if d in TARGETS or d.rsplit("/",1)[-1].rstrip(";") in UI]
             if not hits:continue
             dex=x.work/entry.filename;dex.write_bytes(data)
@@ -89,24 +90,38 @@ def main():
             execute("java","-Xmx6g","-jar",x.baksmali,"d","-j","4","-o",sub,dex)
             for d in hits:
                 found.add(d)
-                n+=wrap(sub/(d[1:-1]+".smali"),d,TARGETS.get(d,set()),d not in TARGETS)
+                target=sub/(d[1:-1]+".smali")
+                n+=wrap(target,d,TARGETS.get(d,set()),d not in TARGETS)
+                if entry.filename=='classes5.dex':
+                    dest=moved_root/(d[1:-1]+'.smali'); dest.parent.mkdir(parents=True,exist_ok=True)
+                    target.rename(dest); print('MOVED_FOR_DEX_LIMIT',d,flush=True)
             out=x.work/("diag-"+entry.filename)
             execute("java","-Xmx6g","-jar",x.smali,"a","-a","29","-j","4","-o",out,sub)
             replacements[entry.filename]=out
             print("DEX_REBUILT",entry.filename,flush=True)
+        if any(moved_root.rglob('*.smali')):
+            moved=x.work/'moved-targets.dex'
+            execute('java','-Xmx6g','-jar',x.smali,'a','-a','29','-j','4','-o',moved,moved_root)
+            extra_dex.append(moved)
         assert set(TARGETS)<=found, f"Missing classes: {set(TARGETS)-found}"
         assert n>=sum(len(v) for v in TARGETS.values()),n
         with zipfile.ZipFile(x.out,"w") as dst:
             for e in src.infolist():
                 if re.match(r"^META-INF/(?:MANIFEST\.MF|[^/]+\.(?:SF|RSA|DSA|EC))$",e.filename,re.I):continue
                 dst.writestr(e,replacements[e.filename].read_bytes() if e.filename in replacements else src.read(e))
-            dst.write(x.probe,f"classes{maxdex+1}.dex",compress_type=zipfile.ZIP_DEFLATED)
+            for i,p in enumerate([*extra_dex,x.probe],maxdex+1):
+                dst.write(p,f'classes{i}.dex',compress_type=zipfile.ZIP_DEFLATED)
         with zipfile.ZipFile(x.out) as dst:
             assert dst.testzip() is None
             for e in dst.namelist():
                 if e in src.namelist() and e not in replacements:assert src.read(e)==dst.read(e),e
             assert src.read("AndroidManifest.xml")==dst.read("AndroidManifest.xml")
+            final_classes=[]
             for e in dst.namelist():
-                if re.fullmatch(r"classes\d*\.dex",e):assert int(dst.read(e)[4:7])<=39,e
+                if re.fullmatch(r"classes\d*\.dex",e):
+                    assert int(dst.read(e)[4:7])<=39,e
+                    final_classes.extend(classes(dst.read(e)))
+            assert len(final_classes)==len(set(final_classes)), 'duplicate class definitions'
+            assert set(final_classes)==original_classes|{PROBE}, 'class set changed unexpectedly'
         print("DIAGNOSTIC_ONLY_VERIFIED",n,"methods",sorted(replacements),flush=True)
 if __name__=="__main__":main()
