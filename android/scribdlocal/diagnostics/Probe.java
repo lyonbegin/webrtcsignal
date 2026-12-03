@@ -2,6 +2,22 @@ package com.hitel.diag;
 import android.util.Log;
 public final class Probe {
     private static final String TAG="HitelDexTrace";
+    private static final byte[] TRACE_COMPARE_KEY = makeCompareKey();
+    private static byte[] makeCompareKey(){
+        try{byte[] k=new byte[32];new java.security.SecureRandom().nextBytes(k);return k;}
+        catch(Throwable ignored){return null;}
+    }
+    private static String compareId(String s){
+        try{
+            if(TRACE_COMPARE_KEY==null)return "unavailable";
+            javax.crypto.Mac mac=javax.crypto.Mac.getInstance("HmacSHA256");
+            mac.init(new javax.crypto.spec.SecretKeySpec(TRACE_COMPARE_KEY,"HmacSHA256"));
+            byte[] h=mac.doFinal(s.getBytes(java.nio.charset.StandardCharsets.UTF_8));
+            StringBuilder b=new StringBuilder(24);
+            for(int i=0;i<12;i++){int n=h[i]&255;if(n<16)b.append('0');b.append(Integer.toHexString(n));}
+            return b.toString();
+        }catch(Throwable ignored){return "unavailable";}
+    }
     private static String type(Object o) { return o==null?"null":o.getClass().getName(); }
     private static String details(Object o) {
         return "type="+type(o)+(o instanceof Enum?" enum="+((Enum<?>)o).name():"")+" identity="+System.identityHashCode(o);
@@ -36,7 +52,7 @@ public final class Probe {
     public static void argObject(String label,Object v){
         try{
             String extra="";
-            if(v instanceof String)extra=" isNull=false empty="+((String)v).isEmpty()+" length="+((String)v).length()+" value=[REDACTED]";
+            if(v instanceof String)extra=" "+secretState(v);
             else if(v instanceof Number || v instanceof Boolean)extra=" value="+v;
             else if(v!=null && v.getClass().isArray())extra=" length="+java.lang.reflect.Array.getLength(v);
             else if(v!=null && label.contains("continuation")) extra=" coroutine_label="+safeField(v,"label");
@@ -55,7 +71,7 @@ public final class Probe {
     }
     private static String secretState(Object v){
         if(v==null)return "state=NULL";
-        if(v instanceof String){String s=(String)v;return "state="+(s.isEmpty()?"EMPTY":"PRESENT")+" length="+s.length()+" value=[REDACTED]";}
+        if(v instanceof String){String s=(String)v;return "state="+(s.isEmpty()?"EMPTY":"PRESENT")+" length="+s.length()+" compareId="+compareId(s)+" value=[REDACTED]";}
         return "state=PRESENT type="+type(v)+" value=[REDACTED]";
     }
     private static String visibleParam(Object v){
