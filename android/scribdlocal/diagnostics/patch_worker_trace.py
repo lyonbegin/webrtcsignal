@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Log-only Dalvik wrappers for the verified API29 fixture. No protocol, cache or entitlement changes."""
-import argparse, hashlib, pathlib, re, struct, subprocess, zipfile
+import argparse, copy, hashlib, pathlib, re, struct, subprocess, zipfile
 P=pathlib.Path
 BASE="c5bc3bcf8a88b9d3cd6eb054f1da674d119415ef5cc590471ee7419e9bd65d78"
 PROBE="Lcom/hitel/diag/Probe;"
@@ -108,7 +108,7 @@ def main():
         with zipfile.ZipFile(x.out,"w") as dst:
             for e in src.infolist():
                 if re.match(r"^META-INF/(?:MANIFEST\.MF|[^/]+\.(?:SF|RSA|DSA|EC))$",e.filename,re.I):continue
-                dst.writestr(e,replacements[e.filename].read_bytes() if e.filename in replacements else src.read(e))
+                dst.writestr(copy.copy(e),replacements[e.filename].read_bytes() if e.filename in replacements else src.read(e))
             for i,p in enumerate([*extra_dex,x.probe],maxdex+1):
                 dst.write(p,f'classes{i}.dex',compress_type=zipfile.ZIP_DEFLATED)
         with zipfile.ZipFile(x.out) as dst:
