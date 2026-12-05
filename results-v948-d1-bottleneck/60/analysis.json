@@ -1,0 +1,1014 @@
+{
+  "trace": "diagnostics-20261205-141205-c4a22873b986.jsonl",
+  "events": 3037,
+  "wall_ms": 27066.958,
+  "document_end": [
+    {
+      "utc": "2026-12-05T14:12:32.953264+00:00",
+      "monotonic_ns": 127595470813,
+      "seq": 3034,
+      "run_id": "c4a22873b986",
+      "stage": "DOCUMENT_END",
+      "document_id": "123",
+      "document_attempt": 1,
+      "page": 60,
+      "task": "Task-1",
+      "status": "pdf_saved_with_warnings",
+      "error": null,
+      "run_elapsed_ms": 27064.997
+    }
+  ],
+  "metrics": {
+    "TAB_SLOT_WAIT_END": {
+      "n": 1,
+      "mean": 0.04,
+      "p50": 0.04,
+      "p95": 0.04,
+      "max": 0.04,
+      "sum": 0.04
+    },
+    "TAB_CREATE_END": {
+      "n": 1,
+      "mean": 111.87,
+      "p50": 111.87,
+      "p95": 111.87,
+      "max": 111.87,
+      "sum": 111.87
+    },
+    "BROWSER_RESPONSE": {
+      "n": 167,
+      "mean": 258.34,
+      "p50": 149.48,
+      "p95": 599.04,
+      "max": 915.26,
+      "sum": 43143.27
+    },
+    "BROWSER_REQUEST_END": {
+      "n": 167,
+      "mean": 418.05,
+      "p50": 327.61,
+      "p95": 1042.91,
+      "max": 1206.29,
+      "sum": 69814.79
+    },
+    "NAVIGATE_END": {
+      "n": 1,
+      "mean": 387,
+      "p50": 387,
+      "p95": 387,
+      "max": 387,
+      "sum": 387
+    },
+    "METADATA_WAIT_END": {
+      "n": 1,
+      "mean": 170,
+      "p50": 170,
+      "p95": 170,
+      "max": 170,
+      "sum": 170
+    },
+    "CACHE_RESTORE_END": {
+      "n": 1,
+      "mean": 1.8,
+      "p50": 1.8,
+      "p95": 1.8,
+      "max": 1.8,
+      "sum": 1.8
+    },
+    "CPU_JOB_END": {
+      "n": 53,
+      "mean": 19.17,
+      "p50": 4.07,
+      "p95": 10.12,
+      "max": 787.47,
+      "sum": 1016.1
+    },
+    "CACHE_CHECKED": {
+      "n": 1,
+      "mean": 788,
+      "p50": 788,
+      "p95": 788,
+      "max": 788,
+      "sum": 788
+    },
+    "PAGE_EVENT_END": {
+      "n": 60,
+      "mean": 344.8,
+      "p50": 378.5,
+      "p95": 664,
+      "max": 905,
+      "sum": 20688
+    },
+    "IMAGE_HTTP_HEADERS": {
+      "n": 13,
+      "mean": 9.53,
+      "p50": 7.86,
+      "p95": 27.85,
+      "max": 27.85,
+      "sum": 123.87
+    },
+    "IMAGE_HTTP_BODY_END": {
+      "n": 13,
+      "mean": 1.43,
+      "p50": 1.13,
+      "p95": 4.1,
+      "max": 4.1,
+      "sum": 18.57
+    },
+    "IMAGE_RECEIPT_COMMITTED": {
+      "n": 13,
+      "mean": 0.29,
+      "p50": 0.27,
+      "p95": 0.41,
+      "max": 0.41,
+      "sum": 3.83
+    },
+    "IMAGE_RECEIVED": {
+      "n": 13,
+      "mean": 25.08,
+      "p50": 19,
+      "p95": 61,
+      "max": 61,
+      "sum": 326
+    },
+    "IMAGE_RECEIVE_FINALLY": {
+      "n": 13,
+      "mean": 25.3,
+      "p50": 19.32,
+      "p95": 60.92,
+      "max": 60.92,
+      "sum": 328.97
+    },
+    "RECEIPT_BATCH_END": {
+      "n": 56,
+      "mean": 6.24,
+      "p50": 0.08,
+      "p95": 35.91,
+      "max": 61.95,
+      "sum": 349.31
+    },
+    "ASSEMBLY_SLOT_WAIT_END": {
+      "n": 56,
+      "mean": 3.58,
+      "p50": 0.02,
+      "p95": 0.06,
+      "max": 184.0,
+      "sum": 200.37
+    },
+    "IMAGE_DECODE_END": {
+      "n": 52,
+      "mean": 4.83,
+      "p50": 4.0,
+      "p95": 10,
+      "max": 12,
+      "sum": 251
+    },
+    "CSS_PAYLOAD_END": {
+      "n": 56,
+      "mean": 2.55,
+      "p50": 1.45,
+      "p95": 5.21,
+      "max": 44.34,
+      "sum": 142.93
+    },
+    "CSS_SAVE_PAGE_END": {
+      "n": 56,
+      "mean": 3.95,
+      "p50": 2.55,
+      "p95": 11.29,
+      "max": 27.76,
+      "sum": 220.98
+    },
+    "PAGE_VERIFY_END": {
+      "n": 56,
+      "mean": 2.62,
+      "p50": 1.56,
+      "p95": 10.36,
+      "max": 14.88,
+      "sum": 146.98
+    },
+    "PAGE_CHECKPOINT_WRITE_END": {
+      "n": 56,
+      "mean": 0.66,
+      "p50": 0.49,
+      "p95": 1.3,
+      "max": 2.62,
+      "sum": 36.84
+    },
+    "PAGE_COMPOSE_END": {
+      "n": 56,
+      "mean": 1089.62,
+      "p50": 902.5,
+      "p95": 2478,
+      "max": 2782,
+      "sum": 61019
+    },
+    "ASSEMBLY_TASK_END": {
+      "n": 56,
+      "mean": 1094.37,
+      "p50": 907.33,
+      "p95": 2479.81,
+      "max": 2783.84,
+      "sum": 61284.75
+    },
+    "ASSEMBLY_DRAIN_END": {
+      "n": 1,
+      "mean": 43.32,
+      "p50": 43.32,
+      "p95": 43.32,
+      "max": 43.32,
+      "sum": 43.32
+    },
+    "CHECKPOINT_MERGE_END": {
+      "n": 1,
+      "mean": 9.23,
+      "p50": 9.23,
+      "p95": 9.23,
+      "max": 9.23,
+      "sum": 9.23
+    },
+    "FINAL_PAGE_ORDER_VERIFIED": {
+      "n": 1,
+      "mean": 24.25,
+      "p50": 24.25,
+      "p95": 24.25,
+      "max": 24.25,
+      "sum": 24.25
+    },
+    "TAB_DISPOSE_END": {
+      "n": 1,
+      "mean": 17.87,
+      "p50": 17.87,
+      "p95": 17.87,
+      "max": 17.87,
+      "sum": 17.87
+    },
+    "HTTP_CLIENT_CLOSE_END": {
+      "n": 1,
+      "mean": 0.22,
+      "p50": 0.22,
+      "p95": 0.22,
+      "max": 0.22,
+      "sum": 0.22
+    },
+    "CPU_POOL_SHUTDOWN_END": {
+      "n": 1,
+      "mean": 154.32,
+      "p50": 154.32,
+      "p95": 154.32,
+      "max": 154.32,
+      "sum": 154.32
+    },
+    "CHILD_SPEC_WRITE_END": {
+      "n": 1,
+      "mean": 1.25,
+      "p50": 1.25,
+      "p95": 1.25,
+      "max": 1.25,
+      "sum": 1.25
+    },
+    "CHILD_SPAWN_END": {
+      "n": 1,
+      "mean": 1.18,
+      "p50": 1.18,
+      "p95": 1.18,
+      "max": 1.18,
+      "sum": 1.18
+    },
+    "CHILD_RESULT_READ_END": {
+      "n": 1,
+      "mean": 0.17,
+      "p50": 0.17,
+      "p95": 0.17,
+      "max": 0.17,
+      "sum": 0.17
+    },
+    "PDF_BUILD_END": {
+      "n": 1,
+      "mean": 3860,
+      "p50": 3860,
+      "p95": 3860,
+      "max": 3860,
+      "sum": 3860
+    },
+    "DOCUMENT_CACHE_CLEANUP_END": {
+      "n": 1,
+      "mean": 3.4,
+      "p50": 3.4,
+      "p95": 3.4,
+      "max": 3.4,
+      "sum": 3.4
+    },
+    "GC_COLLECT_END": {
+      "n": 1,
+      "mean": 32.14,
+      "p50": 32.14,
+      "p95": 32.14,
+      "max": 32.14,
+      "sum": 32.14
+    },
+    "DOCUMENT_ATTEMPT_END": {
+      "n": 1,
+      "mean": 27064.11,
+      "p50": 27064.11,
+      "p95": 27064.11,
+      "max": 27064.11,
+      "sum": 27064.11
+    }
+  },
+  "nested": {
+    "CSS_BROWSER_TIMING": {
+      "canvas_draw_ms": {
+        "n": 56,
+        "mean": 7.16,
+        "p50": 6.05,
+        "p95": 21.4,
+        "max": 29.6,
+        "sum": 401.2
+      },
+      "fonts_ms": {
+        "n": 56,
+        "mean": 167.31,
+        "p50": 0.25,
+        "p95": 1245,
+        "max": 1446.7,
+        "sum": 9369.6
+      },
+      "parse_and_bind_ms": {
+        "n": 56,
+        "mean": 35.32,
+        "p50": 33.15,
+        "p95": 89.5,
+        "max": 103.8,
+        "sum": 1978.1
+      },
+      "png_encode_ms": {
+        "n": 56,
+        "mean": 19.98,
+        "p50": 17.65,
+        "p95": 34.5,
+        "max": 52.1,
+        "sum": 1118.9
+      },
+      "svg_build_ms": {
+        "n": 56,
+        "mean": 16.96,
+        "p50": 16.7,
+        "p95": 39.5,
+        "max": 60.7,
+        "sum": 949.8
+      },
+      "svg_decode_ms": {
+        "n": 56,
+        "mean": 457.7,
+        "p50": 217.85,
+        "p95": 1538.6,
+        "max": 1661.6,
+        "sum": 25631.2
+      },
+      "total_ms": {
+        "n": 56,
+        "mean": 704.46,
+        "p50": 492.4,
+        "p95": 1908.8,
+        "max": 2335.7,
+        "sum": 39450.0
+      }
+    },
+    "PAGE_EVENT_END": {
+      "activate_ms": {
+        "n": 60,
+        "mean": 0.0,
+        "p50": 0.0,
+        "p95": 0,
+        "max": 0.1,
+        "sum": 0.2
+      },
+      "goto_ms": {
+        "n": 60,
+        "mean": 4.82,
+        "p50": 0.2,
+        "p95": 29.4,
+        "max": 61.2,
+        "sum": 289.0
+      },
+      "total_ms": {
+        "n": 60,
+        "mean": 137.0,
+        "p50": 151.3,
+        "p95": 358.6,
+        "max": 405.2,
+        "sum": 8220.2
+      },
+      "wait_ms": {
+        "n": 60,
+        "mean": 132.18,
+        "p50": 149.65,
+        "p95": 358.5,
+        "max": 378.4,
+        "sum": 7931.0
+      }
+    },
+    "PDF_CHILD_TIMING": {
+      "convert_write_ms": {
+        "n": 1,
+        "mean": 3471.76,
+        "p50": 3471.76,
+        "p95": 3471.76,
+        "max": 3471.76,
+        "sum": 3471.76
+      },
+      "publish_ms": {
+        "n": 1,
+        "mean": 0.05,
+        "p50": 0.05,
+        "p95": 0.05,
+        "max": 0.05,
+        "sum": 0.05
+      },
+      "verify_ms": {
+        "n": 1,
+        "mean": 9.68,
+        "p50": 9.68,
+        "p95": 9.68,
+        "max": 9.68,
+        "sum": 9.68
+      }
+    }
+  },
+  "cpu": {
+    "cache": {
+      "queue_ms": {
+        "n": 1,
+        "mean": 786.85,
+        "p50": 786.85,
+        "p95": 786.85,
+        "max": 786.85,
+        "sum": 786.85
+      },
+      "worker_ms": {
+        "n": 1,
+        "mean": 0.1,
+        "p50": 0.1,
+        "p95": 0.1,
+        "max": 0.1,
+        "sum": 0.1
+      },
+      "elapsed_ms": {
+        "n": 1,
+        "mean": 787.47,
+        "p50": 787.47,
+        "p95": 787.47,
+        "max": 787.47,
+        "sum": 787.47
+      }
+    },
+    "image": {
+      "queue_ms": {
+        "n": 52,
+        "mean": 2.1,
+        "p50": 1.35,
+        "p95": 5.46,
+        "max": 6.91,
+        "sum": 109.42
+      },
+      "worker_ms": {
+        "n": 52,
+        "mean": 0.59,
+        "p50": 0.51,
+        "p95": 0.94,
+        "max": 2.5,
+        "sum": 30.52
+      },
+      "elapsed_ms": {
+        "n": 52,
+        "mean": 4.4,
+        "p50": 3.94,
+        "p95": 9.71,
+        "max": 10.14,
+        "sum": 228.63
+      }
+    }
+  },
+  "occupancy_ms": {
+    "0": 0.07,
+    "1": 2584.41,
+    "2": 5403.03,
+    "3": 6633.49,
+    "4": 4552.47,
+    "5": 2010.16
+  },
+  "heartbeat": {
+    "n": 26,
+    "mean": 1.73,
+    "p50": 0.94,
+    "p95": 3.83,
+    "max": 12.43,
+    "sum": 44.88
+  },
+  "network_wait": {
+    "n": 13,
+    "mean": 0.05,
+    "p50": 0.03,
+    "p95": 0.24,
+    "max": 0.24,
+    "sum": 0.62
+  },
+  "http_requests": 13,
+  "cache_hits": 0,
+  "saved": 56,
+  "omitted": 4,
+  "max_completion_gaps": [
+    [
+      1720.2309999999998,
+      33,
+      34
+    ],
+    [
+      1668.4749999999995,
+      18,
+      19
+    ],
+    [
+      1488.6399999999994,
+      49,
+      50
+    ],
+    [
+      1138.4589999999998,
+      3,
+      4
+    ],
+    [
+      1046.2929999999978,
+      39,
+      40
+    ],
+    [
+      970.23,
+      1,
+      3
+    ],
+    [
+      942.1110000000008,
+      21,
+      22
+    ],
+    [
+      941.2950000000001,
+      31,
+      33
+    ],
+    [
+      937.6029999999992,
+      48,
+      49
+    ],
+    [
+      895.9540000000015,
+      46,
+      48
+    ]
+  ],
+  "first_last_pages": [
+    2984.863,
+    22917.961
+  ],
+  "worst_pages": {
+    "52": {
+      "PAGE_EVENT_END": {
+        "elapsed_ms": 905,
+        "run_elapsed_ms": 20112.148
+      },
+      "RECEIPT_BATCH_END": {
+        "elapsed_ms": 0.074,
+        "run_elapsed_ms": 20112.35
+      },
+      "ASSEMBLY_SLOT_WAIT_END": {
+        "elapsed_ms": 0.019,
+        "run_elapsed_ms": 20112.42
+      },
+      "ASSEMBLY_TASK_END": {
+        "elapsed_ms": 1892.057,
+        "run_elapsed_ms": 22010.854
+      },
+      "PAGE_COMPOSE_END": {
+        "elapsed_ms": 1884,
+        "run_elapsed_ms": 22010.733
+      },
+      "PAGE_CHECKPOINT_WRITE_END": {
+        "elapsed_ms": 0.791,
+        "run_elapsed_ms": 22009.315
+      },
+      "PAGE_SAVED": {
+        "run_elapsed_ms": 22010.778
+      }
+    },
+    "37": {
+      "PAGE_EVENT_END": {
+        "elapsed_ms": 848,
+        "run_elapsed_ms": 14745.629
+      },
+      "RECEIPT_BATCH_END": {
+        "elapsed_ms": 0.074,
+        "run_elapsed_ms": 14745.832
+      },
+      "ASSEMBLY_SLOT_WAIT_END": {
+        "elapsed_ms": 0.019,
+        "run_elapsed_ms": 14745.904
+      },
+      "ASSEMBLY_TASK_END": {
+        "elapsed_ms": 852.164,
+        "run_elapsed_ms": 15605.159
+      },
+      "PAGE_COMPOSE_END": {
+        "elapsed_ms": 846,
+        "run_elapsed_ms": 15605.049
+      },
+      "PAGE_CHECKPOINT_WRITE_END": {
+        "elapsed_ms": 1.207,
+        "run_elapsed_ms": 15604.676
+      },
+      "PAGE_SAVED": {
+        "run_elapsed_ms": 15605.084
+      }
+    },
+    "38": {
+      "PAGE_EVENT_END": {
+        "elapsed_ms": 671,
+        "run_elapsed_ms": 15416.514
+      },
+      "RECEIPT_BATCH_END": {
+        "elapsed_ms": 0.073,
+        "run_elapsed_ms": 15418.747
+      },
+      "ASSEMBLY_SLOT_WAIT_END": {
+        "elapsed_ms": 0.019,
+        "run_elapsed_ms": 15418.817
+      },
+      "ASSEMBLY_TASK_END": {
+        "elapsed_ms": 645.313,
+        "run_elapsed_ms": 16068.897
+      },
+      "PAGE_COMPOSE_END": {
+        "elapsed_ms": 639,
+        "run_elapsed_ms": 16068.761
+      },
+      "PAGE_CHECKPOINT_WRITE_END": {
+        "elapsed_ms": 0.467,
+        "run_elapsed_ms": 16066.849
+      },
+      "PAGE_SAVED": {
+        "run_elapsed_ms": 16068.814
+      }
+    },
+    "36": {
+      "PAGE_EVENT_END": {
+        "elapsed_ms": 664,
+        "run_elapsed_ms": 13897.625
+      },
+      "RECEIPT_BATCH_END": {
+        "elapsed_ms": 0.076,
+        "run_elapsed_ms": 13897.828
+      },
+      "ASSEMBLY_SLOT_WAIT_END": {
+        "elapsed_ms": 0.02,
+        "run_elapsed_ms": 13897.902
+      },
+      "ASSEMBLY_TASK_END": {
+        "elapsed_ms": 1791.936,
+        "run_elapsed_ms": 15694.142
+      },
+      "PAGE_COMPOSE_END": {
+        "elapsed_ms": 1785,
+        "run_elapsed_ms": 15694.037
+      },
+      "PAGE_CHECKPOINT_WRITE_END": {
+        "elapsed_ms": 0.417,
+        "run_elapsed_ms": 15693.909
+      },
+      "PAGE_SAVED": {
+        "run_elapsed_ms": 15694.068
+      }
+    },
+    "53": {
+      "PAGE_EVENT_END": {
+        "elapsed_ms": 637,
+        "run_elapsed_ms": 20749.562
+      },
+      "RECEIPT_BATCH_END": {
+        "elapsed_ms": 0.071,
+        "run_elapsed_ms": 20749.764
+      },
+      "ASSEMBLY_SLOT_WAIT_END": {
+        "elapsed_ms": 0.02,
+        "run_elapsed_ms": 20749.841
+      },
+      "ASSEMBLY_TASK_END": {
+        "elapsed_ms": 1633.908,
+        "run_elapsed_ms": 22388.825
+      },
+      "PAGE_COMPOSE_END": {
+        "elapsed_ms": 1632,
+        "run_elapsed_ms": 22388.718
+      },
+      "PAGE_CHECKPOINT_WRITE_END": {
+        "elapsed_ms": 1.194,
+        "run_elapsed_ms": 22388.57
+      },
+      "PAGE_SAVED": {
+        "run_elapsed_ms": 22388.753
+      }
+    },
+    "9": {
+      "PAGE_EVENT_END": {
+        "elapsed_ms": 620,
+        "run_elapsed_ms": 4895.059
+      },
+      "RECEIPT_BATCH_END": {
+        "elapsed_ms": 14.721,
+        "run_elapsed_ms": 4909.93
+      },
+      "ASSEMBLY_SLOT_WAIT_END": {
+        "elapsed_ms": 184.005,
+        "run_elapsed_ms": 5094.007
+      },
+      "ASSEMBLY_TASK_END": {
+        "elapsed_ms": 1515.643,
+        "run_elapsed_ms": 6612.194
+      },
+      "PAGE_COMPOSE_END": {
+        "elapsed_ms": 1514,
+        "run_elapsed_ms": 6612.012
+      },
+      "PAGE_CHECKPOINT_WRITE_END": {
+        "elapsed_ms": 0.632,
+        "run_elapsed_ms": 6611.704
+      },
+      "PAGE_SAVED": {
+        "run_elapsed_ms": 6612.052
+      }
+    },
+    "24": {
+      "PAGE_EVENT_END": {
+        "elapsed_ms": 610,
+        "run_elapsed_ms": 10037.271
+      },
+      "RECEIPT_BATCH_END": {
+        "elapsed_ms": 0.078,
+        "run_elapsed_ms": 10037.482
+      },
+      "ASSEMBLY_SLOT_WAIT_END": {
+        "elapsed_ms": 0.031,
+        "run_elapsed_ms": 10037.92
+      },
+      "ASSEMBLY_TASK_END": {
+        "elapsed_ms": 1649.912,
+        "run_elapsed_ms": 11695.378
+      },
+      "PAGE_COMPOSE_END": {
+        "elapsed_ms": 1645,
+        "run_elapsed_ms": 11695.247
+      },
+      "PAGE_CHECKPOINT_WRITE_END": {
+        "elapsed_ms": 0.427,
+        "run_elapsed_ms": 11694.037
+      },
+      "PAGE_SAVED": {
+        "run_elapsed_ms": 11695.298
+      }
+    },
+    "22": {
+      "PAGE_EVENT_END": {
+        "elapsed_ms": 603,
+        "run_elapsed_ms": 8826.935
+      },
+      "RECEIPT_BATCH_END": {
+        "elapsed_ms": 0.082,
+        "run_elapsed_ms": 8827.159
+      },
+      "ASSEMBLY_SLOT_WAIT_END": {
+        "elapsed_ms": 0.023,
+        "run_elapsed_ms": 8827.242
+      },
+      "ASSEMBLY_TASK_END": {
+        "elapsed_ms": 1952.552,
+        "run_elapsed_ms": 10785.294
+      },
+      "PAGE_COMPOSE_END": {
+        "elapsed_ms": 1941,
+        "run_elapsed_ms": 10785.181
+      },
+      "PAGE_CHECKPOINT_WRITE_END": {
+        "elapsed_ms": 0.762,
+        "run_elapsed_ms": 10784.831
+      },
+      "PAGE_SAVED": {
+        "run_elapsed_ms": 10785.215
+      }
+    },
+    "23": {
+      "PAGE_EVENT_END": {
+        "elapsed_ms": 600,
+        "run_elapsed_ms": 9427.267
+      },
+      "RECEIPT_BATCH_END": {
+        "elapsed_ms": 0.073,
+        "run_elapsed_ms": 9427.47
+      },
+      "ASSEMBLY_SLOT_WAIT_END": {
+        "elapsed_ms": 0.059,
+        "run_elapsed_ms": 9427.581
+      },
+      "ASSEMBLY_TASK_END": {
+        "elapsed_ms": 1846.896,
+        "run_elapsed_ms": 11282.133
+      },
+      "PAGE_COMPOSE_END": {
+        "elapsed_ms": 1837,
+        "run_elapsed_ms": 11281.993
+      },
+      "PAGE_CHECKPOINT_WRITE_END": {
+        "elapsed_ms": 0.472,
+        "run_elapsed_ms": 11281.841
+      },
+      "PAGE_SAVED": {
+        "run_elapsed_ms": 11282.033
+      }
+    },
+    "54": {
+      "PAGE_EVENT_END": {
+        "elapsed_ms": 583,
+        "run_elapsed_ms": 21332.847
+      },
+      "RECEIPT_BATCH_END": {
+        "elapsed_ms": 0.085,
+        "run_elapsed_ms": 21333.096
+      },
+      "ASSEMBLY_SLOT_WAIT_END": {
+        "elapsed_ms": 0.023,
+        "run_elapsed_ms": 21333.176
+      },
+      "ASSEMBLY_TASK_END": {
+        "elapsed_ms": 620.558,
+        "run_elapsed_ms": 21961.45
+      },
+      "PAGE_COMPOSE_END": {
+        "elapsed_ms": 615,
+        "run_elapsed_ms": 21961.332
+      },
+      "PAGE_CHECKPOINT_WRITE_END": {
+        "elapsed_ms": 0.491,
+        "run_elapsed_ms": 21961.188
+      },
+      "PAGE_SAVED": {
+        "run_elapsed_ms": 21961.364
+      }
+    }
+  },
+  "stage_counts": {
+    "TRACE_OPEN": 1,
+    "ENGINE_START": 1,
+    "TAB_BUDGET": 1,
+    "ENGINE_READY": 1,
+    "DOCUMENT_ATTEMPT_START": 1,
+    "DOCUMENT_START": 1,
+    "TAB_SLOT_WAIT_START": 1,
+    "TAB_SLOT_WAIT_END": 1,
+    "TAB_CREATE_START": 1,
+    "AWAIT_TAB_OPEN_START": 1,
+    "AWAIT_TAB_OPEN_END": 1,
+    "AWAIT_TAB_SESSION_START": 1,
+    "AWAIT_TAB_SESSION_END": 1,
+    "AWAIT_TAB_ID_START": 1,
+    "AWAIT_TAB_ID_END": 1,
+    "AWAIT_TAB_DETACH_START": 1,
+    "AWAIT_TAB_DETACH_END": 1,
+    "TAB_CREATE_END": 1,
+    "TAB_ASSIGNED": 1,
+    "NAVIGATE_START": 1,
+    "AWAIT_NAVIGATE_START": 1,
+    "BROWSER_REQUEST": 167,
+    "BROWSER_RESPONSE": 167,
+    "BROWSER_REQUEST_END": 167,
+    "AWAIT_NAVIGATE_END": 1,
+    "NAVIGATE_END": 1,
+    "METADATA_WAIT_START": 1,
+    "AWAIT_METADATA_START": 1,
+    "AWAIT_METADATA_END": 1,
+    "METADATA_WAIT_END": 1,
+    "AWAIT_USER_AGENT_START": 1,
+    "AWAIT_USER_AGENT_END": 1,
+    "DOCUMENT_NAME": 1,
+    "CACHE_RESTORE_START": 1,
+    "CACHE_RESTORE_END": 1,
+    "CACHE_CHECK": 1,
+    "CPU_JOB_SUBMIT": 53,
+    "AWAIT_CPU_CACHE_START": 1,
+    "EVENT_LOOP_HEARTBEAT": 26,
+    "AWAIT_CPU_CACHE_END": 1,
+    "CPU_JOB_END": 53,
+    "CACHE_CHECKED": 1,
+    "VIEWER_READY": 1,
+    "AWAIT_ASYNC_COLLECTOR_INSTALL_START": 1,
+    "AWAIT_ASYNC_COLLECTOR_INSTALL_END": 1,
+    "ASYNC_PASS_START": 1,
+    "PAGE_EVENT_START": 60,
+    "AWAIT_PAGE_EVENT_START": 60,
+    "AWAIT_PAGE_EVENT_END": 60,
+    "PAGE_EVENT_END": 60,
+    "VIEWER_EVENT": 60,
+    "PAGE_CLASSIFICATION": 60,
+    "PAGE_SOURCE_CORRELATION": 56,
+    "RECEIPT_BATCH_START": 56,
+    "IMAGE_CACHE_LOOKUP": 13,
+    "IMAGE_CACHE_MISS": 13,
+    "IMAGE_NETWORK_SLOT_WAIT": 13,
+    "IMAGE_NETWORK_SLOT_ACQUIRED": 13,
+    "AWAIT_IMAGE_COOKIES_START": 13,
+    "AWAIT_IMAGE_COOKIES_END": 13,
+    "IMAGE_REQUEST": 13,
+    "IMAGE_HTTP_HEADERS": 13,
+    "IMAGE_HTTP_BODY_END": 13,
+    "IMAGE_RECEIPT_COMMITTED": 13,
+    "IMAGE_RECEIVED": 13,
+    "IMAGE_RECEIVE_FINALLY": 13,
+    "RECEIPT_BATCH_END": 56,
+    "PAGE_PIPELINE": 172,
+    "ASSEMBLY_SLOT_WAIT_START": 56,
+    "ASSEMBLY_SLOT_WAIT_END": 56,
+    "ASSEMBLY_TASK_START": 56,
+    "IMAGE_DECODE_START": 52,
+    "AWAIT_CPU_IMAGE_START": 52,
+    "AWAIT_CPU_IMAGE_END": 52,
+    "IMAGE_DECODE_END": 52,
+    "PAGE_COMPOSE_START": 56,
+    "PAGE_CSS_PAINT_START": 56,
+    "CSS_PAYLOAD_START": 56,
+    "PAGE_ASSESSMENT": 60,
+    "PAGE_DEFERRED": 4,
+    "PAGE_UNCOMMITTED_FAILED": 4,
+    "ASYNC_PROGRESS": 60,
+    "CSS_PAYLOAD_END": 56,
+    "AWAIT_CSS_PAGE_RENDER_START": 56,
+    "AWAIT_CSS_PAGE_RENDER_END": 56,
+    "CSS_BROWSER_TIMING": 56,
+    "CSS_SAVE_PAGE_START": 56,
+    "CSS_SAVE_PAGE_END": 56,
+    "PAGE_CSS_PAINT_END": 56,
+    "PAGE_VERIFY_START": 56,
+    "PAGE_VERIFY_END": 56,
+    "PAGE_CHECKPOINT_WRITE_START": 56,
+    "PAGE_CHECKPOINT_WRITE_END": 56,
+    "PAGE_COMPOSE_END": 56,
+    "PAGE_SAVED": 56,
+    "ASSEMBLY_TASK_END": 56,
+    "IMAGE_ONLY_MULTI_READY": 4,
+    "ASSEMBLY_DRAIN_START": 1,
+    "ASSEMBLY_DRAIN_END": 1,
+    "CHECKPOINT_MERGE_START": 1,
+    "CHECKPOINT_MERGE_END": 1,
+    "PRIMARY_PASS_DONE": 1,
+    "AWAIT_ASYNC_COLLECTOR_STOP_START": 1,
+    "AWAIT_ASYNC_COLLECTOR_STOP_END": 1,
+    "PAGE_OMITTED": 4,
+    "FINAL_PAGE_ORDER_VERIFIED": 1,
+    "NO_CAPTURE_PAGE_SUMMARY": 1,
+    "AWAIT_DELETION_CHECK_START": 1,
+    "AWAIT_DELETION_CHECK_END": 1,
+    "TAB_DISPOSE_START": 1,
+    "AWAIT_TAB_CLOSE_START": 1,
+    "BROWSER_TAB_CLOSED": 1,
+    "AWAIT_TAB_CLOSE_END": 1,
+    "TAB_DISPOSE_END": 1,
+    "DOCUMENT_TAB_RELEASED": 1,
+    "HTTP_CLIENT_CLOSE_START": 1,
+    "HTTP_CLIENT_CLOSE_END": 1,
+    "CPU_POOL_SHUTDOWN_START": 1,
+    "CPU_POOL_SHUTDOWN_END": 1,
+    "PDF_SLOT_WAIT": 1,
+    "PDF_SLOT_ACQUIRED": 1,
+    "PDF_BUILD": 1,
+    "CHILD_SPEC_WRITE_START": 1,
+    "CHILD_SPEC_WRITE_END": 1,
+    "CHILD_SPAWN_START": 1,
+    "CHILD_SPAWN_END": 1,
+    "CHILD_PROCESS_STARTED": 1,
+    "AWAIT_CHILD_PDF_START": 1,
+    "AWAIT_CHILD_PDF_END": 1,
+    "CHILD_RESULT_READ_START": 1,
+    "CHILD_RESULT_READ_END": 1,
+    "PDF_CHILD_TIMING": 1,
+    "PDF_BUILD_END": 1,
+    "PDF_SAVED": 1,
+    "DOCUMENT_CACHE_CLEANUP_START": 1,
+    "DOCUMENT_CACHE_CLEANUP_END": 1,
+    "GC_COLLECT_START": 1,
+    "GC_COLLECT_END": 1,
+    "DOCUMENT_END": 1,
+    "DOCUMENT_ATTEMPT_END": 1,
+    "ENGINE_CLOSED": 1,
+    "TRACE_CLOSE": 1,
+    "IMAGE_CACHE_HIT": 0
+  }
+}
