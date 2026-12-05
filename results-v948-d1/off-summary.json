@@ -1,0 +1,144 @@
+{
+  "version": "9.4.8-D1-diagnostics",
+  "pages": 15,
+  "expected": [
+    1,
+    3,
+    4,
+    5,
+    6,
+    7,
+    8,
+    9,
+    10,
+    11,
+    12,
+    13,
+    14,
+    15
+  ],
+  "saved": [
+    1,
+    3,
+    4,
+    5,
+    6,
+    7,
+    8,
+    9,
+    10,
+    11,
+    12,
+    13,
+    14,
+    15
+  ],
+  "completion_order": [
+    1,
+    3,
+    4,
+    5,
+    6,
+    7,
+    8,
+    9,
+    10,
+    13,
+    11,
+    14,
+    12,
+    15
+  ],
+  "peak_assembling": 5,
+  "elapsed_s": 7.81,
+  "pages_per_s": 1.792,
+  "timings_ms": {
+    "PAGE_EVENT_END": {
+      "count": 15,
+      "mean": 267.67,
+      "max": 530
+    },
+    "IMAGE_RECEIVED": {
+      "count": 13,
+      "mean": 25.46,
+      "max": 52
+    },
+    "IMAGE_DECODE_END": {
+      "count": 13,
+      "mean": 2.54,
+      "max": 6
+    },
+    "PAGE_COMPOSE_END": {
+      "count": 14,
+      "mean": 1281.71,
+      "max": 2636
+    },
+    "PDF_BUILD_END": {
+      "count": 1,
+      "mean": 1149,
+      "max": 1149
+    }
+  },
+  "http_requests": 135,
+  "python_downloads": 13,
+  "browser_errors": [],
+  "async_errors": [],
+  "pixel_verified": 0,
+  "result": {
+    "document_id": "123",
+    "source": "native_renderer_hook_no_capture_control",
+    "status": "pdf_saved_with_warnings",
+    "captured_pages": 14,
+    "expected_pages": 15,
+    "pdf_signature_valid": true,
+    "download_saved_on_pc": true,
+    "run_id": "36f72945102a",
+    "pid": 2517,
+    "engine_version": "9.4.8-D1-diagnostics",
+    "local_file_name": "123_123-fixture.pdf",
+    "current_page": 15,
+    "fallback_pages": [],
+    "blank_pages": [],
+    "source_pages": [
+      1,
+      3,
+      4,
+      5,
+      6,
+      7,
+      8,
+      9,
+      10,
+      11,
+      12,
+      13,
+      14,
+      15
+    ],
+    "omitted_pages": [
+      2
+    ],
+    "capture_disabled": true,
+    "expected_pdf_pages": 14,
+    "pdf_pages": 14,
+    "file_size_bytes": 782743,
+    "warning_pages": [
+      2
+    ],
+    "steps": [
+      "async_event_image_pass_completed",
+      "capture_disabled",
+      "pdf_verified"
+    ],
+    "attempt": 1
+  },
+  "pdf_count": 14,
+  "pdf_bytes": 782743,
+  "fault": "",
+  "omissions": [
+    {
+      "page": 2,
+      "reason": "NO_CURRENT_CONTENT"
+    }
+  ]
+}
