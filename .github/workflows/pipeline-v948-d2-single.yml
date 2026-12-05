@@ -1,0 +1,66 @@
+name: D2 restored single assembly
+on:
+  push:
+    branches: [test/scribd-v948-fault-offline-20261205]
+    paths: [.github/workflows/pipeline-v948-d2-single.yml]
+permissions:
+  contents: write
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        count: [60, 528]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: |
+          pip install playwright==1.56.0 img2pdf==0.6.3 pypdf==6.21.4 Pillow==13.0.0 httpx==0.28.1 fonttools brotli
+          base64 -d pipeline-v948-d1-bottleneck.b64 >/tmp/old.zip
+          unzip -q /tmp/old.zip
+          base64 -d pipeline-v948-d2-single.b64 >/tmp/new.zip
+          unzip -q /tmp/new.zip
+      - name: Verify production single-slot PDF
+        run: |
+          export HITEL_DIAGNOSTICS=1 BENCH_PAGES=${{ matrix.count }} BENCH_VERIFY=0
+          PYTHONPATH=$PWD/v948single BENCH_OUT=$PWD/single python v949diagtests/bench.py
+          python v949diagtests/analyze_trace.py single/diagnostics-*.jsonl single/analysis.json
+          if [ "$BENCH_PAGES" = 60 ]; then
+            PYTHONPATH=$PWD/v949diag BENCH_OUT=$PWD/original python v949diagtests/bench.py
+            python v949diagtests/analyze_trace.py original/diagnostics-*.jsonl original/analysis.json
+          fi
+          python - <<'PY'
+          import json
+          from pathlib import Path
+          from pypdf import PdfReader
+          from PIL import ImageChops
+          s=json.loads(Path('single/summary.json').read_text())
+          assert s['peak_assembling']==1, s
+          assert not s['async_errors'] and not s['browser_errors']
+          assert len(s['saved'])==s['pdf_count']
+          if Path('original').exists():
+              a,b=[PdfReader(next(Path(d).glob('*.pdf'))) for d in ('single','original')]
+              assert len(a.pages)==len(b.pages)
+              assert all(ImageChops.difference(x.images[0].image.convert('RGB'),y.images[0].image.convert('RGB')).getbbox() is None for x,y in zip(a.pages,b.pages))
+              print('PIXEL_MATCH',len(a.pages))
+          PY
+      - name: Save evidence
+        run: |
+          out=results-v948-d2-single/${{ matrix.count }}
+          mkdir -p "$out"
+          for name in single original; do
+            if [ -d "$name" ]; then
+              mkdir -p "$out/$name"
+              cp "$name"/{analysis,summary}.json "$out/$name/"
+              gzip -c "$name"/diagnostics-*.jsonl >"$out/$name/diagnostics.jsonl.gz"
+            fi
+          done
+          git config user.email actions@github.com
+          git config user.name github-actions
+          git add "$out"
+          git commit -m 'Record D2 single assembly benchmark ${{ matrix.count }}'
+          for i in 1 2 3 4; do git pull --rebase && git push && exit 0; sleep 1; done
+          exit 1
