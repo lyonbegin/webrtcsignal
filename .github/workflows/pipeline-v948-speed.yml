@@ -1,0 +1,40 @@
+name: Offline pipeline production-only timing
+on:
+  push:
+    branches: [test/scribd-v948-fault-offline-20261205]
+    paths: [pipeline-v948-speed.b64, .github/workflows/pipeline-v948-speed.yml]
+permissions:
+  contents: write
+jobs:
+  timing:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install dependencies
+        run: pip install playwright==1.56.0 img2pdf==0.6.3 pypdf==6.21.4 Pillow==13.0.0 httpx==0.28.1 fonttools brotli
+      - name: Extract fixture
+        run: base64 -d pipeline-v948-speed.b64 > /tmp/fixture.zip && unzip -q /tmp/fixture.zip
+      - name: Baseline production 60 pages
+        run: PYTHONPATH=$PWD/v947 BENCH_OUT=$PWD/rawbase BENCH_PAGES=60 BENCH_VERIFY=0 python v948tests/bench.py
+      - name: Candidate production 60 pages
+        if: always()
+        run: PYTHONPATH=$PWD/v948 BENCH_OUT=$PWD/rawfinal BENCH_PAGES=60 BENCH_VERIFY=0 python v948tests/bench.py
+      - name: Preserve timings
+        if: always()
+        run: |
+          mkdir -p results-v948-speed
+          for d in rawbase rawfinal; do
+            if [ -d "$d" ]; then
+              mkdir -p "results-v948-speed/$d"
+              cp "$d"/summary.json "$d"/events.json "$d"/errors.log "results-v948-speed/$d/" || true
+            fi
+          done
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add results-v948-speed
+          git commit -m "Preserve final production-only timings"
+          git push
