@@ -1,0 +1,40 @@
+name: V948 D1 diagnostic logging regression
+on:
+  push:
+    branches: [test/scribd-v948-fault-offline-20261205]
+    paths: [pipeline-v948-d1-trace.b64, .github/workflows/pipeline-v948-d1-trace.yml]
+permissions:
+  contents: write
+jobs:
+  verification:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install dependencies
+        run: pip install playwright==1.56.0 img2pdf==0.6.3 pypdf==6.21.4 Pillow==13.0.0 httpx==0.28.1 fonttools brotli
+      - name: Extract offline test fixture
+        run: base64 -d pipeline-v948-d1-trace.b64 > /tmp/fixture.zip && unzip -q /tmp/fixture.zip
+      - name: Chrome diagnostic logging on
+        run: |
+          HITEL_DIAGNOSTICS=1 PYTHONPATH=$PWD/v949diag BENCH_OUT=$PWD/traceon BENCH_PAGES=15 BENCH_VERIFY=0 python v949diagtests/bench.py
+          python v949diagtests/verify_trace.py traceon
+      - name: Chrome diagnostic logging off
+        if: always()
+        run: |
+          HITEL_DIAGNOSTICS=0 PYTHONPATH=$PWD/v949diag BENCH_OUT=$PWD/traceoff BENCH_PAGES=15 BENCH_VERIFY=0 python v949diagtests/bench.py
+          test -z "$(find traceoff -name 'diagnostics-*.jsonl' -print)"
+      - name: Preserve trace example
+        if: always()
+        run: |
+          mkdir -p results-v948-d1
+          cp traceon/diagnostics-*.jsonl traceon/summary.json results-v948-d1/ || true
+          cp traceoff/summary.json results-v948-d1/off-summary.json || true
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add results-v948-d1
+          git commit -m "Preserve diagnostic sample logs"
+          git push
