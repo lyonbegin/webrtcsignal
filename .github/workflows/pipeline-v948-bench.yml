@@ -1,0 +1,39 @@
+name: Offline PDF pipeline V948 benchmark
+on:
+  push:
+    branches: [test/scribd-v948-pipeline-offline-20261205]
+    paths: [pipeline-v948-bench.b64, .github/workflows/pipeline-v948-bench.yml]
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install exact rendering dependencies
+        run: pip install playwright==1.56.0 img2pdf==0.6.3 pypdf==6.21.4 Pillow==13.0.0 httpx==0.28.1 fonttools brotli
+      - name: Extract offline fixture
+        run: |
+          base64 -d pipeline-v948-bench.b64 > /tmp/fixture.zip
+          unzip -q /tmp/fixture.zip
+          google-chrome --version
+      - name: Baseline cold 15 pages
+        run: PYTHONPATH=$PWD/v947 BENCH_OUT=$PWD/baseline BENCH_PAGES=15 python v948tests/bench.py
+      - name: Candidate cold 15 pages
+        if: always()
+        run: PYTHONPATH=$PWD/v948 BENCH_OUT=$PWD/candidate BENCH_PAGES=15 python v948tests/bench.py
+      - name: Candidate stress 60 pages
+        if: always()
+        run: PYTHONPATH=$PWD/v948 BENCH_OUT=$PWD/stress BENCH_PAGES=60 python v948tests/bench.py
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: pipeline-v948-results
+          path: |
+            baseline/
+            candidate/
+            stress/
