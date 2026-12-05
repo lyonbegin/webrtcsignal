@@ -1,0 +1,41 @@
+name: D1 timeline benchmark
+on:
+  push:
+    branches: [test/scribd-v948-fault-offline-20261205]
+    paths: [.github/workflows/pipeline-v948-d1-bottleneck.yml]
+permissions:
+  contents: write
+jobs:
+  measure:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        count: [60, 528]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: |
+          pip install playwright==1.56.0 img2pdf==0.6.3 pypdf==6.21.4 Pillow==13.0.0 httpx==0.28.1 fonttools brotli
+          base64 -d pipeline-v948-d1-bottleneck.b64 > /tmp/fixture.zip
+          unzip -q /tmp/fixture.zip
+          google-chrome --version
+      - name: Run production pipeline
+        run: |
+          export HITEL_DIAGNOSTICS=1 PYTHONPATH=$PWD/v949diag BENCH_OUT=$PWD/trace${{ matrix.count }} BENCH_PAGES=${{ matrix.count }} BENCH_VERIFY=0
+          python v949diagtests/bench.py
+          python v949diagtests/analyze_trace.py "$BENCH_OUT"/diagnostics-*.jsonl "$BENCH_OUT"/analysis.json
+      - name: Save evidence
+        run: |
+          out=results-v948-d1-bottleneck/${{ matrix.count }}
+          mkdir -p "$out"
+          cp trace${{ matrix.count }}/{analysis,summary}.json "$out/"
+          gzip -c trace${{ matrix.count }}/diagnostics-*.jsonl > "$out"/diagnostics.jsonl.gz
+          git config user.email 'actions@github.com'
+          git config user.name 'github-actions'
+          git add "$out"
+          git commit -m 'Save measured timeline for ${{ matrix.count }} pages'
+          for i in 1 2 3 4; do git pull --rebase && git push && exit 0; sleep 1; done
+          exit 1
