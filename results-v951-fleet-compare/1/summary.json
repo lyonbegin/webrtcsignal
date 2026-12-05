@@ -1,0 +1,68 @@
+{
+  "elapsed_s": 29.054,
+  "docs": 8,
+  "pdf_pages": 53,
+  "peak_active": 1,
+  "browser_pids": {
+    "14155": 2139
+  },
+  "dispatch": [
+    {
+      "worker_port": 14155,
+      "document_id": "1001",
+      "queue_index": 1,
+      "active_documents": 1,
+      "run_elapsed_ms": 14.646
+    },
+    {
+      "worker_port": 14155,
+      "document_id": "1002",
+      "queue_index": 2,
+      "active_documents": 1,
+      "run_elapsed_ms": 6276.811
+    },
+    {
+      "worker_port": 14155,
+      "document_id": "1003",
+      "queue_index": 3,
+      "active_documents": 1,
+      "run_elapsed_ms": 9166.761
+    },
+    {
+      "worker_port": 14155,
+      "document_id": "1004",
+      "queue_index": 4,
+      "active_documents": 1,
+      "run_elapsed_ms": 14813.642
+    },
+    {
+      "worker_port": 14155,
+      "document_id": "1005",
+      "queue_index": 5,
+      "active_documents": 1,
+      "run_elapsed_ms": 16710.351
+    },
+    {
+      "worker_port": 14155,
+      "document_id": "1006",
+      "queue_index": 6,
+      "active_documents": 1,
+      "run_elapsed_ms": 21637.686
+    },
+    {
+      "worker_port": 14155,
+      "document_id": "1007",
+      "queue_index": 7,
+      "active_documents": 1,
+      "run_elapsed_ms": 24156.528
+    },
+    {
+      "worker_port": 14155,
+      "document_id": "1008",
+      "queue_index": 8,
+      "active_documents": 1,
+      "run_elapsed_ms": 27644.106
+    }
+  ],
+  "errors": []
+}
