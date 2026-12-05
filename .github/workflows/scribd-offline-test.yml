@@ -1,0 +1,34 @@
+name: Offline V9.3.8 Chrome rendering verification
+on:
+  push:
+    branches: ['test/scribd-dom-v938-offline-20261205']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  compare:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Prepare offline fixture and Python
+        run: |
+          unzip -q scribd-ci938-fixture.zip -d fixture
+          python -m pip install playwright pillow httpx img2pdf pypdf fonttools brotli
+          test -f /usr/share/fonts/opentype/noto/NotoSansCJK-Regular.ttc || (sudo apt-get update -qq && sudo apt-get install -y fonts-noto-cjk)
+          command -v google-chrome || python -m playwright install --with-deps chromium
+      - name: Run genuine browser comparison
+        run: python -u fixture/test_real_chrome.py
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: offline-chrome-comparison
+          path: |
+            fixture/ci_output/*.png
+            fixture/ci_output/*.pdf
+            fixture/ci_output/*.json
+            fixture/ci_output/*.jsonl
+          retention-days: 7
