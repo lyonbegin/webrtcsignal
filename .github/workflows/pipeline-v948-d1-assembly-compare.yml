@@ -1,0 +1,42 @@
+name: D1 one versus five page assembly
+on:
+  push:
+    branches: [test/scribd-v948-fault-offline-20261205]
+    paths: [.github/workflows/pipeline-v948-d1-assembly-compare.yml]
+permissions:
+  contents: write
+jobs:
+  compare:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: |
+          pip install playwright==1.56.0 img2pdf==0.6.3 pypdf==6.21.4 Pillow==13.0.0 httpx==0.28.1 fonttools brotli
+          base64 -d pipeline-v948-d1-bottleneck.b64 >/tmp/fixture.zip
+          unzip -q /tmp/fixture.zip
+      - name: Compare normal PDF production with one and five slots
+        run: |
+          export HITEL_DIAGNOSTICS=1 PYTHONPATH=$PWD/v949diag BENCH_PAGES=60 BENCH_VERIFY=0
+          for spec in 1-1 5-1 5-2 1-2; do
+            mode=${spec%-*}
+            sed -i -E "s/^PAGE_ASSEMBLY_LIMIT = [0-9]+/PAGE_ASSEMBLY_LIMIT = $mode/" v949diag/scribd_viewer_pdf.py
+            grep "^PAGE_ASSEMBLY_LIMIT" v949diag/scribd_viewer_pdf.py
+            export BENCH_OUT=$PWD/assembly-$spec
+            python v949diagtests/bench.py
+            python v949diagtests/analyze_trace.py "$BENCH_OUT"/diagnostics-*.jsonl "$BENCH_OUT"/analysis.json
+          done
+      - name: Save comparison
+        run: |
+          for spec in 1-1 5-1 5-2 1-2; do
+            out=results-v948-d1-assembly-compare/$spec
+            mkdir -p "$out"
+            cp assembly-$spec/{analysis,summary}.json "$out/"
+          done
+          git config user.email actions@github.com
+          git config user.name github-actions
+          git add results-v948-d1-assembly-compare
+          git commit -m 'Save one versus five assembly measurements'
+          git push
