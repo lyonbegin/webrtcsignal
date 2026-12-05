@@ -1,0 +1,12 @@
+{"utc": "2026-12-05T13:27:33.454+00:00", "stage": "PAGE_UNCOMMITTED_FAILED", "document_id": "123", "page": 2, "total": 15, "reason": "NO_CURRENT_CONTENT"}
+{"utc": "2026-12-05T13:27:34.132+00:00", "stage": "PAGE_CSS_PAINT_FAILED", "document_id": "123", "page": 3, "error": "TargetClosedError", "detail": "Page.evaluate: Target page, context or browser has been closed"}
+{"utc": "2026-12-05T13:27:34.132+00:00", "stage": "PAGE_UNCOMMITTED_FAILED", "document_id": "123", "page": 3, "total": 15, "reason": "PAGE_COMPOSE_TargetClosedError"}
+{"utc": "2026-12-05T13:27:34.133+00:00", "stage": "PAGE_CSS_PAINT_FAILED", "document_id": "123", "page": 4, "error": "TargetClosedError", "detail": "Page.evaluate: Target page, context or browser has been closed"}
+{"utc": "2026-12-05T13:27:34.133+00:00", "stage": "PAGE_UNCOMMITTED_FAILED", "document_id": "123", "page": 4, "total": 15, "reason": "PAGE_COMPOSE_TargetClosedError"}
+{"utc": "2026-12-05T13:27:34.133+00:00", "stage": "PAGE_CSS_PAINT_FAILED", "document_id": "123", "page": 5, "error": "TargetClosedError", "detail": "Page.evaluate: Target page, context or browser has been closed"}
+{"utc": "2026-12-05T13:27:34.133+00:00", "stage": "PAGE_UNCOMMITTED_FAILED", "document_id": "123", "page": 5, "total": 15, "reason": "PAGE_COMPOSE_TargetClosedError"}
+{"utc": "2026-12-05T13:27:34.138+00:00", "stage": "TAB_UNRESPONSIVE_FAILED", "document_id": "123", "page": 6, "error": "TAB_UNRESPONSIVE page=6 stage=PAGE_EVENT consecutive=1 reason=TargetClosedError", "reason": "PAGE_EVENT"}
+{"utc": "2026-12-05T13:27:34.289+00:00", "stage": "DOCUMENT_END", "document_id": "123", "status": "viewer_failed", "page": 6, "error": "TAB_UNRESPONSIVE page=6 stage=PAGE_EVENT consecutive=1 reason=TargetClosedError"}
+{"utc": "2026-12-05T13:27:34.290+00:00", "stage": "TAB_RECOVERY_RETRY", "document_id": "123", "attempt": 2, "page": 6, "reason": "TAB_UNRESPONSIVE page=6 stage=PAGE_EVENT consecutive=1 reason=TargetClosedError"}
+{"utc": "2026-12-05T13:27:35.302+00:00", "stage": "PAGE_UNCOMMITTED_FAILED", "document_id": "123", "page": 2, "total": 15, "reason": "NO_CURRENT_CONTENT"}
+{"utc": "2026-12-05T13:27:38.545+00:00", "stage": "PAGE_OMITTED", "document_id": "123", "page": 2, "total": 15, "reason": "NO_CURRENT_CONTENT"}

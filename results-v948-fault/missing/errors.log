@@ -1,0 +1,5 @@
+{"utc": "2026-12-05T13:27:21.566+00:00", "stage": "PAGE_UNCOMMITTED_FAILED", "document_id": "123", "page": 2, "total": 15, "reason": "NO_CURRENT_CONTENT"}
+{"utc": "2026-12-05T13:27:24.660+00:00", "stage": "IMAGE_FAILED", "document_id": "123", "page": 13, "image": 1, "error": "IMAGE_HTTP_404"}
+{"utc": "2026-12-05T13:27:24.660+00:00", "stage": "PAGE_UNCOMMITTED_FAILED", "document_id": "123", "page": 13, "total": 15, "reason": "IMAGE_DOWNLOAD_INCOMPLETE"}
+{"utc": "2026-12-05T13:27:25.005+00:00", "stage": "PAGE_OMITTED", "document_id": "123", "page": 2, "total": 15, "reason": "NO_CURRENT_CONTENT"}
+{"utc": "2026-12-05T13:27:25.007+00:00", "stage": "PAGE_OMITTED", "document_id": "123", "page": 13, "total": 15, "reason": "IMAGE_DOWNLOAD_INCOMPLETE"}
