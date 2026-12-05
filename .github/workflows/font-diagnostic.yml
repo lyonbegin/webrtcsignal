@@ -1,0 +1,17 @@
+name: Check encoded custom glyph in Chrome DOM and detached SVG
+on:
+  push:
+    branches: ['test/scribd-font-fidelity-20261205']
+permissions:
+  contents: read
+jobs:
+  font:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: pip install playwright pillow fonttools brotli
+      - run: python -u test_font.py
