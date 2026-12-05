@@ -1,0 +1,2030 @@
+[
+  {
+    "t": 0.0,
+    "stage": "ENGINE_START",
+    "doc": "",
+    "image_slots": 8,
+    "pdf_slots": 1,
+    "page_assembly_slots": 5,
+    "tab_limit": 1,
+    "async_pipeline": true,
+    "capture_disabled": true
+  },
+  {
+    "t": 0.0001,
+    "stage": "TAB_BUDGET",
+    "doc": "",
+    "existing_tabs": 1,
+    "worker_tabs": 1,
+    "total_tabs_after": 2
+  },
+  {
+    "t": 0.0002,
+    "stage": "ENGINE_READY",
+    "doc": "",
+    "work_tabs": 1
+  },
+  {
+    "t": 0.0713,
+    "stage": "DOCUMENT_START",
+    "doc": "123"
+  },
+  {
+    "t": 0.2026,
+    "stage": "TAB_ASSIGNED",
+    "doc": "123",
+    "target_id": "slot-0",
+    "actual_target": "D273470800B4D7111292388E31B89891"
+  },
+  {
+    "t": 0.2031,
+    "stage": "NAVIGATE_START",
+    "doc": "123"
+  },
+  {
+    "t": 0.6561,
+    "stage": "NAVIGATE_END",
+    "doc": "123",
+    "elapsed_ms": 453
+  },
+  {
+    "t": 0.6561,
+    "stage": "METADATA_WAIT_START",
+    "doc": "123"
+  },
+  {
+    "t": 0.7137,
+    "stage": "METADATA_WAIT_END",
+    "doc": "123",
+    "elapsed_ms": 58,
+    "expected": 15,
+    "manifest_ids": 15,
+    "deleted": false
+  },
+  {
+    "t": 0.7379,
+    "stage": "DOCUMENT_NAME",
+    "doc": "123",
+    "file": "123_123-fixture.pdf"
+  },
+  {
+    "t": 0.7411,
+    "stage": "CACHE_CHECK",
+    "doc": "123",
+    "total": 15
+  },
+  {
+    "t": 1.5452,
+    "stage": "CACHE_CHECKED",
+    "doc": "123",
+    "total": 15,
+    "valid": 0,
+    "contiguous": 0,
+    "elapsed_ms": 804
+  },
+  {
+    "t": 1.5452,
+    "stage": "VIEWER_READY",
+    "doc": "123",
+    "total": 15,
+    "reused": 0
+  },
+  {
+    "t": 1.5611,
+    "stage": "ASYNC_PASS_START",
+    "doc": "123",
+    "total": 15,
+    "cached": 0,
+    "dispatch": 15
+  },
+  {
+    "t": 1.6391,
+    "stage": "IMAGE_REQUEST",
+    "doc": "123",
+    "page": 1,
+    "image": 1,
+    "attempt": 1
+  },
+  {
+    "t": 1.6658,
+    "stage": "IMAGE_RECEIVED",
+    "doc": "123",
+    "page": 1,
+    "image": 1,
+    "bytes": 4267,
+    "attempt": 1,
+    "elapsed_ms": 29
+  },
+  {
+    "t": 1.6658,
+    "stage": "PAGE_PIPELINE",
+    "doc": "123",
+    "total": 15,
+    "read": 1,
+    "assembling": 0,
+    "completed": 0
+  },
+  {
+    "t": 1.6658,
+    "stage": "PAGE_PIPELINE",
+    "doc": "123",
+    "total": 15,
+    "read": 1,
+    "assembling": 1,
+    "completed": 0
+  },
+  {
+    "t": 1.6686,
+    "stage": "PAGE_COMPOSE_START",
+    "doc": "123",
+    "page": 1,
+    "images": 3
+  },
+  {
+    "t": 1.6686,
+    "stage": "PAGE_CSS_PAINT_START",
+    "doc": "123",
+    "page": 1,
+    "mode": "native_css",
+    "background": [
+      255,
+      255,
+      255,
+      255
+    ],
+    "root_background": [
+      0,
+      0,
+      0,
+      0
+    ],
+    "flags": [
+      "dom_text_layer"
+    ],
+    "font_count": 6,
+    "dom_layers": true
+  },
+  {
+    "t": 1.6731,
+    "stage": "PAGE_ASSESSMENT",
+    "doc": "123",
+    "page": 2,
+    "total": 15,
+    "decision": "excluded_from_dom_layer_pdf",
+    "expected_images": 0,
+    "url_ready": 0,
+    "received_images": 0,
+    "text_nodes": 0,
+    "text_chars": 0,
+    "graphics": false,
+    "reason": "NO_CURRENT_CONTENT"
+  },
+  {
+    "t": 1.6731,
+    "stage": "PAGE_DEFERRED",
+    "doc": "123",
+    "page": 2,
+    "total": 15,
+    "error": "NO_CURRENT_CONTENT"
+  },
+  {
+    "t": 1.6731,
+    "stage": "PAGE_UNCOMMITTED_FAILED",
+    "doc": "123",
+    "page": 2,
+    "total": 15,
+    "reason": "NO_CURRENT_CONTENT"
+  },
+  {
+    "t": 1.6736,
+    "stage": "ASYNC_PROGRESS",
+    "doc": "123",
+    "page": 2,
+    "total": 15,
+    "processed": 0,
+    "document_total": 15
+  },
+  {
+    "t": 1.6736,
+    "stage": "PAGE_PIPELINE",
+    "doc": "123",
+    "total": 15,
+    "read": 2,
+    "assembling": 1,
+    "completed": 0
+  },
+  {
+    "t": 1.6981,
+    "stage": "IMAGE_REQUEST",
+    "doc": "123",
+    "page": 3,
+    "image": 1,
+    "attempt": 1
+  },
+  {
+    "t": 1.7144,
+    "stage": "IMAGE_RECEIVED",
+    "doc": "123",
+    "page": 3,
+    "image": 1,
+    "bytes": 7775,
+    "attempt": 1,
+    "elapsed_ms": 21
+  },
+  {
+    "t": 1.7182,
+    "stage": "PAGE_PIPELINE",
+    "doc": "123",
+    "total": 15,
+    "read": 3,
+    "assembling": 1,
+    "completed": 0
+  },
+  {
+    "t": 1.7182,
+    "stage": "PAGE_PIPELINE",
+    "doc": "123",
+    "total": 15,
+    "read": 3,
+    "assembling": 2,
+    "completed": 0
+  },
+  {
+    "t": 1.7361,
+    "stage": "PAGE_COMPOSE_START",
+    "doc": "123",
+    "page": 3,
+    "images": 1
+  },
+  {
+    "t": 1.7361,
+    "stage": "PAGE_CSS_PAINT_START",
+    "doc": "123",
+    "page": 3,
+    "mode": "native_css",
+    "background": [
+      255,
+      255,
+      255,
+      255
+    ],
+    "root_background": [
+      0,
+      0,
+      0,
+      0
+    ],
+    "flags": [
+      "dom_text_layer"
+    ],
+    "font_count": 3,
+    "dom_layers": true
+  },
+  {
+    "t": 2.0807,
+    "stage": "IMAGE_REQUEST",
+    "doc": "123",
+    "page": 4,
+    "image": 1,
+    "attempt": 1
+  },
+  {
+    "t": 2.0902,
+    "stage": "IMAGE_RECEIVED",
+    "doc": "123",
+    "page": 4,
+    "image": 1,
+    "bytes": 6497,
+    "attempt": 1,
+    "elapsed_ms": 64
+  },
+  {
+    "t": 2.0904,
+    "stage": "PAGE_PIPELINE",
+    "doc": "123",
+    "total": 15,
+    "read": 4,
+    "assembling": 2,
+    "completed": 0
+  },
+  {
+    "t": 2.0904,
+    "stage": "PAGE_PIPELINE",
+    "doc": "123",
+    "total": 15,
+    "read": 4,
+    "assembling": 3,
+    "completed": 0
+  },
+  {
+    "t": 2.0948,
+    "stage": "PAGE_COMPOSE_START",
+    "doc": "123",
+    "page": 4,
+    "images": 2
+  },
+  {
+    "t": 2.0948,
+    "stage": "PAGE_CSS_PAINT_START",
+    "doc": "123",
+    "page": 4,
+    "mode": "native_css",
+    "background": [
+      255,
+      255,
+      255,
+      255
+    ],
+    "root_background": [
+      0,
+      0,
+      0,
+      0
+    ],
+    "flags": [
+      "dom_text_layer"
+    ],
+    "font_count": 13,
+    "dom_layers": true
+  },
+  {
+    "t": 2.5113,
+    "stage": "IMAGE_REQUEST",
+    "doc": "123",
+    "page": 5,
+    "image": 1,
+    "attempt": 1
+  },
+  {
+    "t": 2.5123,
+    "stage": "PAGE_CSS_PAINT_END",
+    "doc": "123",
+    "page": 1,
+    "mode": "native_css"
+  },
+  {
+    "t": 2.5186,
+    "stage": "PAGE_COMPOSE_END",
+    "doc": "123",
+    "page": 1,
+    "elapsed_ms": 850,
+    "bytes": 33531,
+    "pixels": [
+      901,
+      1196
+    ],
+    "format": "PNG"
+  },
+  {
+    "t": 2.5186,
+    "stage": "PAGE_SAVED",
+    "doc": "123",
+    "page": 1,
+    "total": 15,
+    "images": 3,
+    "completed": 1
+  },
+  {
+    "t": 2.5186,
+    "stage": "PAGE_ASSESSMENT",
+    "doc": "123",
+    "page": 1,
+    "total": 15,
+    "decision": "dom_layers_complete",
+    "expected_images": 3,
+    "url_ready": 3,
+    "received_images": 3,
+    "text_nodes": 0,
+    "text_chars": 290,
+    "visible_text": 290,
+    "graphics": false
+  },
+  {
+    "t": 2.5186,
+    "stage": "ASYNC_PROGRESS",
+    "doc": "123",
+    "page": 1,
+    "total": 15,
+    "processed": 1,
+    "document_total": 15
+  },
+  {
+    "t": 2.5186,
+    "stage": "PAGE_PIPELINE",
+    "doc": "123",
+    "total": 15,
+    "read": 4,
+    "assembling": 2,
+    "completed": 1
+  },
+  {
+    "t": 2.5257,
+    "stage": "IMAGE_RECEIVED",
+    "doc": "123",
+    "page": 5,
+    "image": 1,
+    "bytes": 6657,
+    "attempt": 1,
+    "elapsed_ms": 35
+  },
+  {
+    "t": 2.5259,
+    "stage": "PAGE_PIPELINE",
+    "doc": "123",
+    "total": 15,
+    "read": 5,
+    "assembling": 2,
+    "completed": 1
+  },
+  {
+    "t": 2.5259,
+    "stage": "PAGE_PIPELINE",
+    "doc": "123",
+    "total": 15,
+    "read": 5,
+    "assembling": 3,
+    "completed": 1
+  },
+  {
+    "t": 2.5298,
+    "stage": "PAGE_COMPOSE_START",
+    "doc": "123",
+    "page": 5,
+    "images": 1
+  },
+  {
+    "t": 2.5299,
+    "stage": "PAGE_CSS_PAINT_START",
+    "doc": "123",
+    "page": 5,
+    "mode": "native_css",
+    "background": [
+      255,
+      255,
+      255,
+      255
+    ],
+    "root_background": [
+      0,
+      0,
+      0,
+      0
+    ],
+    "flags": [
+      "dom_text_layer"
+    ],
+    "font_count": 14,
+    "dom_layers": true
+  },
+  {
+    "t": 2.9128,
+    "stage": "IMAGE_REQUEST",
+    "doc": "123",
+    "page": 6,
+    "image": 1,
+    "attempt": 1
+  },
+  {
+    "t": 2.9227,
+    "stage": "IMAGE_RECEIVED",
+    "doc": "123",
+    "page": 6,
+    "image": 1,
+    "bytes": 6510,
+    "attempt": 1,
+    "elapsed_ms": 19
+  },
+  {
+    "t": 2.9227,
+    "stage": "PAGE_PIPELINE",
+    "doc": "123",
+    "total": 15,
+    "read": 6,
+    "assembling": 3,
+    "completed": 1
+  },
+  {
+    "t": 2.9228,
+    "stage": "PAGE_PIPELINE",
+    "doc": "123",
+    "total": 15,
+    "read": 6,
+    "assembling": 4,
+    "completed": 1
+  },
+  {
+    "t": 2.9263,
+    "stage": "PAGE_COMPOSE_START",
+    "doc": "123",
+    "page": 6,
+    "images": 2
+  },
+  {
+    "t": 2.9263,
+    "stage": "PAGE_CSS_PAINT_START",
+    "doc": "123",
+    "page": 6,
+    "mode": "native_css",
+    "background": [
+      255,
+      255,
+      255,
+      255
+    ],
+    "root_background": [
+      0,
+      0,
+      0,
+      0
+    ],
+    "flags": [
+      "dom_text_layer"
+    ],
+    "font_count": 9,
+    "dom_layers": true
+  },
+  {
+    "t": 3.3867,
+    "stage": "IMAGE_REQUEST",
+    "doc": "123",
+    "page": 7,
+    "image": 1,
+    "attempt": 1
+  },
+  {
+    "t": 3.4015,
+    "stage": "IMAGE_RECEIVED",
+    "doc": "123",
+    "page": 7,
+    "image": 1,
+    "bytes": 6371,
+    "attempt": 1,
+    "elapsed_ms": 41
+  },
+  {
+    "t": 3.4016,
+    "stage": "PAGE_PIPELINE",
+    "doc": "123",
+    "total": 15,
+    "read": 7,
+    "assembling": 4,
+    "completed": 1
+  },
+  {
+    "t": 3.4017,
+    "stage": "PAGE_PIPELINE",
+    "doc": "123",
+    "total": 15,
+    "read": 7,
+    "assembling": 5,
+    "completed": 1
+  },
+  {
+    "t": 3.4066,
+    "stage": "PAGE_COMPOSE_START",
+    "doc": "123",
+    "page": 7,
+    "images": 10
+  },
+  {
+    "t": 3.4066,
+    "stage": "PAGE_CSS_PAINT_START",
+    "doc": "123",
+    "page": 7,
+    "mode": "native_css",
+    "background": [
+      255,
+      255,
+      255,
+      255
+    ],
+    "root_background": [
+      0,
+      0,
+      0,
+      0
+    ],
+    "flags": [
+      "dom_text_layer"
+    ],
+    "font_count": 19,
+    "dom_layers": true
+  },
+  {
+    "t": 3.6654,
+    "stage": "PAGE_CSS_PAINT_END",
+    "doc": "123",
+    "page": 3,
+    "mode": "native_css"
+  },
+  {
+    "t": 3.6686,
+    "stage": "PAGE_COMPOSE_END",
+    "doc": "123",
+    "page": 3,
+    "elapsed_ms": 1933,
+    "bytes": 29682,
+    "pixels": [
+      901,
+      1196
+    ],
+    "format": "PNG"
+  },
+  {
+    "t": 3.6686,
+    "stage": "PAGE_SAVED",
+    "doc": "123",
+    "page": 3,
+    "total": 15,
+    "images": 1,
+    "completed": 2
+  },
+  {
+    "t": 3.6686,
+    "stage": "PAGE_ASSESSMENT",
+    "doc": "123",
+    "page": 3,
+    "total": 15,
+    "decision": "dom_layers_complete",
+    "expected_images": 1,
+    "url_ready": 1,
+    "received_images": 1,
+    "text_nodes": 0,
+    "text_chars": 245,
+    "visible_text": 245,
+    "graphics": false
+  },
+  {
+    "t": 3.6687,
+    "stage": "ASYNC_PROGRESS",
+    "doc": "123",
+    "page": 3,
+    "total": 15,
+    "processed": 2,
+    "document_total": 15
+  },
+  {
+    "t": 3.6687,
+    "stage": "PAGE_PIPELINE",
+    "doc": "123",
+    "total": 15,
+    "read": 7,
+    "assembling": 4,
+    "completed": 2
+  },
+  {
+    "t": 3.9219,
+    "stage": "IMAGE_REQUEST",
+    "doc": "123",
+    "page": 8,
+    "image": 1,
+    "attempt": 1
+  },
+  {
+    "t": 3.9318,
+    "stage": "IMAGE_RECEIVED",
+    "doc": "123",
+    "page": 8,
+    "image": 1,
+    "bytes": 6387,
+    "attempt": 1,
+    "elapsed_ms": 17
+  },
+  {
+    "t": 3.9319,
+    "stage": "PAGE_PIPELINE",
+    "doc": "123",
+    "total": 15,
+    "read": 8,
+    "assembling": 4,
+    "completed": 2
+  },
+  {
+    "t": 3.9319,
+    "stage": "PAGE_PIPELINE",
+    "doc": "123",
+    "total": 15,
+    "read": 8,
+    "assembling": 5,
+    "completed": 2
+  },
+  {
+    "t": 3.9361,
+    "stage": "PAGE_COMPOSE_START",
+    "doc": "123",
+    "page": 8,
+    "images": 2
+  },
+  {
+    "t": 3.9361,
+    "stage": "PAGE_CSS_PAINT_START",
+    "doc": "123",
+    "page": 8,
+    "mode": "native_css",
+    "background": [
+      255,
+      255,
+      255,
+      255
+    ],
+    "root_background": [
+      0,
+      0,
+      0,
+      0
+    ],
+    "flags": [
+      "dom_text_layer"
+    ],
+    "font_count": 12,
+    "dom_layers": true
+  },
+  {
+    "t": 4.3707,
+    "stage": "IMAGE_REQUEST",
+    "doc": "123",
+    "page": 9,
+    "image": 1,
+    "attempt": 1
+  },
+  {
+    "t": 4.3751,
+    "stage": "IMAGE_RECEIVED",
+    "doc": "123",
+    "page": 9,
+    "image": 1,
+    "bytes": 6663,
+    "attempt": 1,
+    "elapsed_ms": 22
+  },
+  {
+    "t": 4.3752,
+    "stage": "PAGE_PIPELINE",
+    "doc": "123",
+    "total": 15,
+    "read": 9,
+    "assembling": 5,
+    "completed": 2
+  },
+  {
+    "t": 4.514,
+    "stage": "PAGE_CSS_PAINT_END",
+    "doc": "123",
+    "page": 4,
+    "mode": "native_css"
+  },
+  {
+    "t": 4.5197,
+    "stage": "PAGE_COMPOSE_END",
+    "doc": "123",
+    "page": 4,
+    "elapsed_ms": 2425,
+    "bytes": 93691,
+    "pixels": [
+      901,
+      1196
+    ],
+    "format": "PNG"
+  },
+  {
+    "t": 4.5197,
+    "stage": "PAGE_SAVED",
+    "doc": "123",
+    "page": 4,
+    "total": 15,
+    "images": 2,
+    "completed": 3
+  },
+  {
+    "t": 4.5198,
+    "stage": "PAGE_ASSESSMENT",
+    "doc": "123",
+    "page": 4,
+    "total": 15,
+    "decision": "dom_layers_complete",
+    "expected_images": 2,
+    "url_ready": 2,
+    "received_images": 2,
+    "text_nodes": 0,
+    "text_chars": 716,
+    "visible_text": 716,
+    "graphics": false
+  },
+  {
+    "t": 4.5198,
+    "stage": "ASYNC_PROGRESS",
+    "doc": "123",
+    "page": 4,
+    "total": 15,
+    "processed": 3,
+    "document_total": 15
+  },
+  {
+    "t": 4.5198,
+    "stage": "PAGE_PIPELINE",
+    "doc": "123",
+    "total": 15,
+    "read": 9,
+    "assembling": 4,
+    "completed": 3
+  },
+  {
+    "t": 4.5198,
+    "stage": "PAGE_PIPELINE",
+    "doc": "123",
+    "total": 15,
+    "read": 9,
+    "assembling": 5,
+    "completed": 3
+  },
+  {
+    "t": 4.5242,
+    "stage": "PAGE_COMPOSE_START",
+    "doc": "123",
+    "page": 9,
+    "images": 2
+  },
+  {
+    "t": 4.5242,
+    "stage": "PAGE_CSS_PAINT_START",
+    "doc": "123",
+    "page": 9,
+    "mode": "native_css",
+    "background": [
+      255,
+      255,
+      255,
+      255
+    ],
+    "root_background": [
+      0,
+      0,
+      0,
+      0
+    ],
+    "flags": [
+      "dom_text_layer"
+    ],
+    "font_count": 14,
+    "dom_layers": true
+  },
+  {
+    "t": 4.6642,
+    "stage": "PAGE_CSS_PAINT_END",
+    "doc": "123",
+    "page": 5,
+    "mode": "native_css"
+  },
+  {
+    "t": 4.6686,
+    "stage": "PAGE_COMPOSE_END",
+    "doc": "123",
+    "page": 5,
+    "elapsed_ms": 2139,
+    "bytes": 134350,
+    "pixels": [
+      901,
+      1196
+    ],
+    "format": "PNG"
+  },
+  {
+    "t": 4.6687,
+    "stage": "PAGE_SAVED",
+    "doc": "123",
+    "page": 5,
+    "total": 15,
+    "images": 1,
+    "completed": 4
+  },
+  {
+    "t": 4.6687,
+    "stage": "PAGE_ASSESSMENT",
+    "doc": "123",
+    "page": 5,
+    "total": 15,
+    "decision": "dom_layers_complete",
+    "expected_images": 1,
+    "url_ready": 1,
+    "received_images": 1,
+    "text_nodes": 0,
+    "text_chars": 789,
+    "visible_text": 789,
+    "graphics": false
+  },
+  {
+    "t": 4.6687,
+    "stage": "ASYNC_PROGRESS",
+    "doc": "123",
+    "page": 5,
+    "total": 15,
+    "processed": 4,
+    "document_total": 15
+  },
+  {
+    "t": 4.6687,
+    "stage": "PAGE_PIPELINE",
+    "doc": "123",
+    "total": 15,
+    "read": 9,
+    "assembling": 4,
+    "completed": 4
+  },
+  {
+    "t": 4.7929,
+    "stage": "IMAGE_REQUEST",
+    "doc": "123",
+    "page": 10,
+    "image": 1,
+    "attempt": 1
+  },
+  {
+    "t": 4.8028,
+    "stage": "IMAGE_RECEIVED",
+    "doc": "123",
+    "page": 10,
+    "image": 1,
+    "bytes": 6514,
+    "attempt": 1,
+    "elapsed_ms": 14
+  },
+  {
+    "t": 4.803,
+    "stage": "PAGE_PIPELINE",
+    "doc": "123",
+    "total": 15,
+    "read": 10,
+    "assembling": 4,
+    "completed": 4
+  },
+  {
+    "t": 4.803,
+    "stage": "PAGE_PIPELINE",
+    "doc": "123",
+    "total": 15,
+    "read": 10,
+    "assembling": 5,
+    "completed": 4
+  },
+  {
+    "t": 4.813,
+    "stage": "PAGE_COMPOSE_START",
+    "doc": "123",
+    "page": 10,
+    "images": 2
+  },
+  {
+    "t": 4.813,
+    "stage": "PAGE_CSS_PAINT_START",
+    "doc": "123",
+    "page": 10,
+    "mode": "native_css",
+    "background": [
+      255,
+      255,
+      255,
+      255
+    ],
+    "root_background": [
+      0,
+      0,
+      0,
+      0
+    ],
+    "flags": [
+      "dom_text_layer"
+    ],
+    "font_count": 11,
+    "dom_layers": true
+  },
+  {
+    "t": 4.9942,
+    "stage": "PAGE_CSS_PAINT_END",
+    "doc": "123",
+    "page": 6,
+    "mode": "native_css"
+  },
+  {
+    "t": 4.9983,
+    "stage": "PAGE_COMPOSE_END",
+    "doc": "123",
+    "page": 6,
+    "elapsed_ms": 2072,
+    "bytes": 94216,
+    "pixels": [
+      901,
+      1196
+    ],
+    "format": "PNG"
+  },
+  {
+    "t": 4.9983,
+    "stage": "PAGE_SAVED",
+    "doc": "123",
+    "page": 6,
+    "total": 15,
+    "images": 2,
+    "completed": 5
+  },
+  {
+    "t": 4.9983,
+    "stage": "PAGE_ASSESSMENT",
+    "doc": "123",
+    "page": 6,
+    "total": 15,
+    "decision": "dom_layers_complete",
+    "expected_images": 2,
+    "url_ready": 2,
+    "received_images": 2,
+    "text_nodes": 0,
+    "text_chars": 517,
+    "visible_text": 517,
+    "graphics": false
+  },
+  {
+    "t": 4.9983,
+    "stage": "ASYNC_PROGRESS",
+    "doc": "123",
+    "page": 6,
+    "total": 15,
+    "processed": 5,
+    "document_total": 15
+  },
+  {
+    "t": 4.9983,
+    "stage": "PAGE_PIPELINE",
+    "doc": "123",
+    "total": 15,
+    "read": 10,
+    "assembling": 4,
+    "completed": 5
+  },
+  {
+    "t": 5.1479,
+    "stage": "IMAGE_REQUEST",
+    "doc": "123",
+    "page": 11,
+    "image": 1,
+    "attempt": 1
+  },
+  {
+    "t": 5.1549,
+    "stage": "IMAGE_RECEIVED",
+    "doc": "123",
+    "page": 11,
+    "image": 1,
+    "bytes": 6628,
+    "attempt": 1,
+    "elapsed_ms": 15
+  },
+  {
+    "t": 5.155,
+    "stage": "PAGE_PIPELINE",
+    "doc": "123",
+    "total": 15,
+    "read": 11,
+    "assembling": 4,
+    "completed": 5
+  },
+  {
+    "t": 5.155,
+    "stage": "PAGE_PIPELINE",
+    "doc": "123",
+    "total": 15,
+    "read": 11,
+    "assembling": 5,
+    "completed": 5
+  },
+  {
+    "t": 5.1587,
+    "stage": "PAGE_COMPOSE_START",
+    "doc": "123",
+    "page": 11,
+    "images": 2
+  },
+  {
+    "t": 5.1587,
+    "stage": "PAGE_CSS_PAINT_START",
+    "doc": "123",
+    "page": 11,
+    "mode": "native_css",
+    "background": [
+      255,
+      255,
+      255,
+      255
+    ],
+    "root_background": [
+      0,
+      0,
+      0,
+      0
+    ],
+    "flags": [
+      "dom_text_layer"
+    ],
+    "font_count": 17,
+    "dom_layers": true
+  },
+  {
+    "t": 5.4752,
+    "stage": "IMAGE_REQUEST",
+    "doc": "123",
+    "page": 12,
+    "image": 1,
+    "attempt": 1
+  },
+  {
+    "t": 5.4774,
+    "stage": "PAGE_CSS_PAINT_END",
+    "doc": "123",
+    "page": 7,
+    "mode": "native_css"
+  },
+  {
+    "t": 5.4816,
+    "stage": "PAGE_COMPOSE_END",
+    "doc": "123",
+    "page": 7,
+    "elapsed_ms": 2075,
+    "bytes": 140550,
+    "pixels": [
+      901,
+      1196
+    ],
+    "format": "PNG"
+  },
+  {
+    "t": 5.4816,
+    "stage": "PAGE_SAVED",
+    "doc": "123",
+    "page": 7,
+    "total": 15,
+    "images": 10,
+    "completed": 6
+  },
+  {
+    "t": 5.4816,
+    "stage": "PAGE_ASSESSMENT",
+    "doc": "123",
+    "page": 7,
+    "total": 15,
+    "decision": "dom_layers_complete",
+    "expected_images": 10,
+    "url_ready": 10,
+    "received_images": 10,
+    "text_nodes": 0,
+    "text_chars": 873,
+    "visible_text": 873,
+    "graphics": false
+  },
+  {
+    "t": 5.4816,
+    "stage": "ASYNC_PROGRESS",
+    "doc": "123",
+    "page": 7,
+    "total": 15,
+    "processed": 6,
+    "document_total": 15
+  },
+  {
+    "t": 5.4817,
+    "stage": "PAGE_PIPELINE",
+    "doc": "123",
+    "total": 15,
+    "read": 11,
+    "assembling": 4,
+    "completed": 6
+  },
+  {
+    "t": 5.4844,
+    "stage": "IMAGE_RECEIVED",
+    "doc": "123",
+    "page": 12,
+    "image": 1,
+    "bytes": 6352,
+    "attempt": 1,
+    "elapsed_ms": 13
+  },
+  {
+    "t": 5.4845,
+    "stage": "PAGE_PIPELINE",
+    "doc": "123",
+    "total": 15,
+    "read": 12,
+    "assembling": 4,
+    "completed": 6
+  },
+  {
+    "t": 5.4845,
+    "stage": "PAGE_PIPELINE",
+    "doc": "123",
+    "total": 15,
+    "read": 12,
+    "assembling": 5,
+    "completed": 6
+  },
+  {
+    "t": 5.4874,
+    "stage": "PAGE_COMPOSE_START",
+    "doc": "123",
+    "page": 12,
+    "images": 2
+  },
+  {
+    "t": 5.4874,
+    "stage": "PAGE_CSS_PAINT_START",
+    "doc": "123",
+    "page": 12,
+    "mode": "native_css",
+    "background": [
+      255,
+      255,
+      255,
+      255
+    ],
+    "root_background": [
+      0,
+      0,
+      0,
+      0
+    ],
+    "flags": [
+      "dom_text_layer"
+    ],
+    "font_count": 9,
+    "dom_layers": true
+  },
+  {
+    "t": 5.6611,
+    "stage": "IMAGE_REQUEST",
+    "doc": "123",
+    "page": 13,
+    "image": 1,
+    "attempt": 1
+  },
+  {
+    "t": 5.6656,
+    "stage": "IMAGE_RECEIVED",
+    "doc": "123",
+    "page": 13,
+    "image": 1,
+    "bytes": 7935,
+    "attempt": 1,
+    "elapsed_ms": 7
+  },
+  {
+    "t": 5.6657,
+    "stage": "PAGE_PIPELINE",
+    "doc": "123",
+    "total": 15,
+    "read": 13,
+    "assembling": 5,
+    "completed": 6
+  },
+  {
+    "t": 5.7385,
+    "stage": "PAGE_CSS_PAINT_END",
+    "doc": "123",
+    "page": 8,
+    "mode": "native_css"
+  },
+  {
+    "t": 5.7429,
+    "stage": "PAGE_COMPOSE_END",
+    "doc": "123",
+    "page": 8,
+    "elapsed_ms": 1807,
+    "bytes": 34128,
+    "pixels": [
+      901,
+      1196
+    ],
+    "format": "PNG"
+  },
+  {
+    "t": 5.743,
+    "stage": "PAGE_SAVED",
+    "doc": "123",
+    "page": 8,
+    "total": 15,
+    "images": 2,
+    "completed": 7
+  },
+  {
+    "t": 5.743,
+    "stage": "PAGE_ASSESSMENT",
+    "doc": "123",
+    "page": 8,
+    "total": 15,
+    "decision": "dom_layers_complete",
+    "expected_images": 2,
+    "url_ready": 2,
+    "received_images": 2,
+    "text_nodes": 0,
+    "text_chars": 618,
+    "visible_text": 618,
+    "graphics": false
+  },
+  {
+    "t": 5.743,
+    "stage": "ASYNC_PROGRESS",
+    "doc": "123",
+    "page": 8,
+    "total": 15,
+    "processed": 7,
+    "document_total": 15
+  },
+  {
+    "t": 5.743,
+    "stage": "PAGE_PIPELINE",
+    "doc": "123",
+    "total": 15,
+    "read": 13,
+    "assembling": 4,
+    "completed": 7
+  },
+  {
+    "t": 5.743,
+    "stage": "PAGE_PIPELINE",
+    "doc": "123",
+    "total": 15,
+    "read": 13,
+    "assembling": 5,
+    "completed": 7
+  },
+  {
+    "t": 5.7489,
+    "stage": "PAGE_COMPOSE_START",
+    "doc": "123",
+    "page": 13,
+    "images": 1
+  },
+  {
+    "t": 5.7489,
+    "stage": "PAGE_CSS_PAINT_START",
+    "doc": "123",
+    "page": 13,
+    "mode": "native_css",
+    "background": [
+      255,
+      255,
+      255,
+      255
+    ],
+    "root_background": [
+      0,
+      0,
+      0,
+      0
+    ],
+    "flags": [
+      "paint_or_geometry"
+    ],
+    "font_count": 0,
+    "dom_layers": false
+  },
+  {
+    "t": 5.8384,
+    "stage": "PAGE_CSS_PAINT_END",
+    "doc": "123",
+    "page": 9,
+    "mode": "native_css"
+  },
+  {
+    "t": 5.8386,
+    "stage": "IMAGE_REQUEST",
+    "doc": "123",
+    "page": 14,
+    "image": 1,
+    "attempt": 1
+  },
+  {
+    "t": 5.8452,
+    "stage": "PAGE_COMPOSE_END",
+    "doc": "123",
+    "page": 9,
+    "elapsed_ms": 1321,
+    "bytes": 127441,
+    "pixels": [
+      901,
+      1196
+    ],
+    "format": "PNG"
+  },
+  {
+    "t": 5.8452,
+    "stage": "PAGE_SAVED",
+    "doc": "123",
+    "page": 9,
+    "total": 15,
+    "images": 2,
+    "completed": 8
+  },
+  {
+    "t": 5.8452,
+    "stage": "PAGE_ASSESSMENT",
+    "doc": "123",
+    "page": 9,
+    "total": 15,
+    "decision": "dom_layers_complete",
+    "expected_images": 2,
+    "url_ready": 2,
+    "received_images": 2,
+    "text_nodes": 0,
+    "text_chars": 784,
+    "visible_text": 784,
+    "graphics": false
+  },
+  {
+    "t": 5.8452,
+    "stage": "ASYNC_PROGRESS",
+    "doc": "123",
+    "page": 9,
+    "total": 15,
+    "processed": 8,
+    "document_total": 15
+  },
+  {
+    "t": 5.8452,
+    "stage": "PAGE_PIPELINE",
+    "doc": "123",
+    "total": 15,
+    "read": 13,
+    "assembling": 4,
+    "completed": 8
+  },
+  {
+    "t": 5.8492,
+    "stage": "IMAGE_RECEIVED",
+    "doc": "123",
+    "page": 14,
+    "image": 1,
+    "bytes": 5768,
+    "attempt": 1,
+    "elapsed_ms": 13
+  },
+  {
+    "t": 5.8492,
+    "stage": "PAGE_PIPELINE",
+    "doc": "123",
+    "total": 15,
+    "read": 14,
+    "assembling": 4,
+    "completed": 8
+  },
+  {
+    "t": 5.8493,
+    "stage": "PAGE_PIPELINE",
+    "doc": "123",
+    "total": 15,
+    "read": 14,
+    "assembling": 5,
+    "completed": 8
+  },
+  {
+    "t": 5.8529,
+    "stage": "IMAGE_ONLY_MULTI_READY",
+    "doc": "123",
+    "page": 14,
+    "expected_images": 2,
+    "received_images": 2,
+    "unique_sources": 1
+  },
+  {
+    "t": 5.8529,
+    "stage": "PAGE_COMPOSE_START",
+    "doc": "123",
+    "page": 14,
+    "images": 2
+  },
+  {
+    "t": 5.8529,
+    "stage": "PAGE_CSS_PAINT_START",
+    "doc": "123",
+    "page": 14,
+    "mode": "native_css",
+    "background": [
+      255,
+      255,
+      255,
+      255
+    ],
+    "root_background": [
+      0,
+      0,
+      0,
+      0
+    ],
+    "flags": [
+      "paint_or_geometry"
+    ],
+    "font_count": 0,
+    "dom_layers": false
+  },
+  {
+    "t": 5.9587,
+    "stage": "PAGE_CSS_PAINT_END",
+    "doc": "123",
+    "page": 10,
+    "mode": "native_css"
+  },
+  {
+    "t": 5.9644,
+    "stage": "PAGE_COMPOSE_END",
+    "doc": "123",
+    "page": 10,
+    "elapsed_ms": 1151,
+    "bytes": 103868,
+    "pixels": [
+      901,
+      1196
+    ],
+    "format": "PNG"
+  },
+  {
+    "t": 5.9644,
+    "stage": "PAGE_SAVED",
+    "doc": "123",
+    "page": 10,
+    "total": 15,
+    "images": 2,
+    "completed": 9
+  },
+  {
+    "t": 5.9644,
+    "stage": "PAGE_ASSESSMENT",
+    "doc": "123",
+    "page": 10,
+    "total": 15,
+    "decision": "dom_layers_complete",
+    "expected_images": 2,
+    "url_ready": 2,
+    "received_images": 2,
+    "text_nodes": 0,
+    "text_chars": 618,
+    "visible_text": 618,
+    "graphics": false
+  },
+  {
+    "t": 5.9644,
+    "stage": "ASYNC_PROGRESS",
+    "doc": "123",
+    "page": 10,
+    "total": 15,
+    "processed": 9,
+    "document_total": 15
+  },
+  {
+    "t": 5.9644,
+    "stage": "PAGE_PIPELINE",
+    "doc": "123",
+    "total": 15,
+    "read": 14,
+    "assembling": 4,
+    "completed": 9
+  },
+  {
+    "t": 6.0176,
+    "stage": "PAGE_PIPELINE",
+    "doc": "123",
+    "total": 15,
+    "read": 15,
+    "assembling": 4,
+    "completed": 9
+  },
+  {
+    "t": 6.0176,
+    "stage": "PAGE_PIPELINE",
+    "doc": "123",
+    "total": 15,
+    "read": 15,
+    "assembling": 5,
+    "completed": 9
+  },
+  {
+    "t": 6.0177,
+    "stage": "PAGE_COMPOSE_START",
+    "doc": "123",
+    "page": 15,
+    "images": 0
+  },
+  {
+    "t": 6.0177,
+    "stage": "PAGE_CSS_PAINT_START",
+    "doc": "123",
+    "page": 15,
+    "mode": "native_css",
+    "background": [
+      255,
+      255,
+      255,
+      255
+    ],
+    "root_background": [
+      0,
+      0,
+      0,
+      0
+    ],
+    "flags": [
+      "dom_text_layer"
+    ],
+    "font_count": 1,
+    "dom_layers": true
+  },
+  {
+    "t": 6.033,
+    "stage": "PAGE_CSS_PAINT_END",
+    "doc": "123",
+    "page": 13,
+    "mode": "native_css"
+  },
+  {
+    "t": 6.0385,
+    "stage": "PAGE_COMPOSE_END",
+    "doc": "123",
+    "page": 13,
+    "elapsed_ms": 290,
+    "bytes": 28847,
+    "pixels": [
+      901,
+      1196
+    ],
+    "format": "PNG"
+  },
+  {
+    "t": 6.0386,
+    "stage": "PAGE_SAVED",
+    "doc": "123",
+    "page": 13,
+    "total": 15,
+    "images": 1,
+    "completed": 10
+  },
+  {
+    "t": 6.0386,
+    "stage": "PAGE_ASSESSMENT",
+    "doc": "123",
+    "page": 13,
+    "total": 15,
+    "decision": "event_images_complete",
+    "expected_images": 1,
+    "url_ready": 1,
+    "received_images": 1,
+    "text_nodes": 0,
+    "text_chars": 0,
+    "visible_text": 0,
+    "graphics": false
+  },
+  {
+    "t": 6.0386,
+    "stage": "ASYNC_PROGRESS",
+    "doc": "123",
+    "page": 13,
+    "total": 15,
+    "processed": 10,
+    "document_total": 15
+  },
+  {
+    "t": 6.0386,
+    "stage": "PAGE_PIPELINE",
+    "doc": "123",
+    "total": 15,
+    "read": 15,
+    "assembling": 4,
+    "completed": 10
+  },
+  {
+    "t": 6.069,
+    "stage": "PAGE_CSS_PAINT_END",
+    "doc": "123",
+    "page": 11,
+    "mode": "native_css"
+  },
+  {
+    "t": 6.0733,
+    "stage": "PAGE_COMPOSE_END",
+    "doc": "123",
+    "page": 11,
+    "elapsed_ms": 915,
+    "bytes": 137883,
+    "pixels": [
+      901,
+      1196
+    ],
+    "format": "PNG"
+  },
+  {
+    "t": 6.0733,
+    "stage": "PAGE_SAVED",
+    "doc": "123",
+    "page": 11,
+    "total": 15,
+    "images": 2,
+    "completed": 11
+  },
+  {
+    "t": 6.0733,
+    "stage": "PAGE_ASSESSMENT",
+    "doc": "123",
+    "page": 11,
+    "total": 15,
+    "decision": "dom_layers_complete",
+    "expected_images": 2,
+    "url_ready": 2,
+    "received_images": 2,
+    "text_nodes": 0,
+    "text_chars": 948,
+    "visible_text": 948,
+    "graphics": false
+  },
+  {
+    "t": 6.0733,
+    "stage": "ASYNC_PROGRESS",
+    "doc": "123",
+    "page": 11,
+    "total": 15,
+    "processed": 11,
+    "document_total": 15
+  },
+  {
+    "t": 6.0734,
+    "stage": "PAGE_PIPELINE",
+    "doc": "123",
+    "total": 15,
+    "read": 15,
+    "assembling": 3,
+    "completed": 11
+  },
+  {
+    "t": 6.0924,
+    "stage": "PAGE_CSS_PAINT_END",
+    "doc": "123",
+    "page": 12,
+    "mode": "native_css"
+  },
+  {
+    "t": 6.0962,
+    "stage": "PAGE_COMPOSE_END",
+    "doc": "123",
+    "page": 12,
+    "elapsed_ms": 609,
+    "bytes": 81827,
+    "pixels": [
+      901,
+      1196
+    ],
+    "format": "PNG"
+  },
+  {
+    "t": 6.0962,
+    "stage": "PAGE_SAVED",
+    "doc": "123",
+    "page": 12,
+    "total": 15,
+    "images": 2,
+    "completed": 12
+  },
+  {
+    "t": 6.0962,
+    "stage": "PAGE_ASSESSMENT",
+    "doc": "123",
+    "page": 12,
+    "total": 15,
+    "decision": "dom_layers_complete",
+    "expected_images": 2,
+    "url_ready": 2,
+    "received_images": 2,
+    "text_nodes": 0,
+    "text_chars": 412,
+    "visible_text": 412,
+    "graphics": false
+  },
+  {
+    "t": 6.0962,
+    "stage": "ASYNC_PROGRESS",
+    "doc": "123",
+    "page": 12,
+    "total": 15,
+    "processed": 12,
+    "document_total": 15
+  },
+  {
+    "t": 6.0962,
+    "stage": "PAGE_PIPELINE",
+    "doc": "123",
+    "total": 15,
+    "read": 15,
+    "assembling": 2,
+    "completed": 12
+  },
+  {
+    "t": 6.1041,
+    "stage": "PAGE_CSS_PAINT_END",
+    "doc": "123",
+    "page": 14,
+    "mode": "native_css"
+  },
+  {
+    "t": 6.1073,
+    "stage": "PAGE_COMPOSE_END",
+    "doc": "123",
+    "page": 14,
+    "elapsed_ms": 254,
+    "bytes": 29274,
+    "pixels": [
+      901,
+      1196
+    ],
+    "format": "PNG"
+  },
+  {
+    "t": 6.1073,
+    "stage": "PAGE_SAVED",
+    "doc": "123",
+    "page": 14,
+    "total": 15,
+    "images": 2,
+    "completed": 13
+  },
+  {
+    "t": 6.1073,
+    "stage": "PAGE_ASSESSMENT",
+    "doc": "123",
+    "page": 14,
+    "total": 15,
+    "decision": "image_only_multi_complete",
+    "expected_images": 2,
+    "url_ready": 2,
+    "received_images": 2,
+    "text_nodes": 0,
+    "text_chars": 0,
+    "visible_text": 0,
+    "graphics": false
+  },
+  {
+    "t": 6.1074,
+    "stage": "ASYNC_PROGRESS",
+    "doc": "123",
+    "page": 14,
+    "total": 15,
+    "processed": 13,
+    "document_total": 15
+  },
+  {
+    "t": 6.1074,
+    "stage": "PAGE_PIPELINE",
+    "doc": "123",
+    "total": 15,
+    "read": 15,
+    "assembling": 1,
+    "completed": 13
+  },
+  {
+    "t": 6.1157,
+    "stage": "PAGE_CSS_PAINT_END",
+    "doc": "123",
+    "page": 15,
+    "mode": "native_css"
+  },
+  {
+    "t": 6.1178,
+    "stage": "PAGE_COMPOSE_END",
+    "doc": "123",
+    "page": 15,
+    "elapsed_ms": 100,
+    "bytes": 27945,
+    "pixels": [
+      901,
+      1196
+    ],
+    "format": "PNG"
+  },
+  {
+    "t": 6.1178,
+    "stage": "PAGE_SAVED",
+    "doc": "123",
+    "page": 15,
+    "total": 15,
+    "images": 0,
+    "completed": 14
+  },
+  {
+    "t": 6.1178,
+    "stage": "PAGE_ASSESSMENT",
+    "doc": "123",
+    "page": 15,
+    "total": 15,
+    "decision": "dom_layers_complete",
+    "expected_images": 0,
+    "url_ready": 0,
+    "received_images": 0,
+    "text_nodes": 0,
+    "text_chars": 12,
+    "visible_text": 12,
+    "graphics": false
+  },
+  {
+    "t": 6.1178,
+    "stage": "ASYNC_PROGRESS",
+    "doc": "123",
+    "page": 15,
+    "total": 15,
+    "processed": 14,
+    "document_total": 15
+  },
+  {
+    "t": 6.1179,
+    "stage": "PAGE_PIPELINE",
+    "doc": "123",
+    "total": 15,
+    "read": 15,
+    "assembling": 0,
+    "completed": 14
+  },
+  {
+    "t": 6.1197,
+    "stage": "PRIMARY_PASS_DONE",
+    "doc": "123",
+    "total": 15,
+    "complete": 14,
+    "incomplete": 1,
+    "incomplete_pages": [
+      2
+    ],
+    "dropped_events": 0
+  },
+  {
+    "t": 6.1231,
+    "stage": "PAGE_OMITTED",
+    "doc": "123",
+    "page": 2,
+    "total": 15,
+    "reason": "NO_CURRENT_CONTENT"
+  },
+  {
+    "t": 6.1263,
+    "stage": "NO_CAPTURE_PAGE_SUMMARY",
+    "doc": "123",
+    "total": 15,
+    "original_image_pages": 14,
+    "partial_original_pages": 0,
+    "omitted_pages": [
+      2
+    ]
+  },
+  {
+    "t": 6.19,
+    "stage": "DOCUMENT_TAB_RELEASED",
+    "doc": "123",
+    "target_id": "D273470800B4D7111292388E31B89891"
+  },
+  {
+    "t": 6.2711,
+    "stage": "PDF_SLOT_WAIT",
+    "doc": "123",
+    "images": 14
+  },
+  {
+    "t": 6.2711,
+    "stage": "PDF_SLOT_ACQUIRED",
+    "doc": "123",
+    "wait_ms": 0
+  },
+  {
+    "t": 6.2711,
+    "stage": "PDF_BUILD",
+    "doc": "123",
+    "images": 14
+  },
+  {
+    "t": 14.0407,
+    "stage": "PDF_BUILD_END",
+    "doc": "123",
+    "elapsed_ms": 7770,
+    "pages": 14,
+    "bytes": 782059
+  },
+  {
+    "t": 14.0407,
+    "stage": "PDF_SAVED",
+    "doc": "123",
+    "pages": 14,
+    "bytes": 782059,
+    "file": "123_123-fixture.pdf"
+  },
+  {
+    "t": 14.0677,
+    "stage": "DOCUMENT_END",
+    "doc": "123",
+    "status": "pdf_saved_with_warnings",
+    "page": 15,
+    "error": null
+  },
+  {
+    "t": 14.0693,
+    "stage": "ENGINE_CLOSED",
+    "doc": ""
+  }
+]
