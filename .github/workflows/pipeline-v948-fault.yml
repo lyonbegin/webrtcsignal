@@ -1,0 +1,45 @@
+name: Offline PDF pipeline V948 fault regression
+on:
+  push:
+    branches: [test/scribd-v948-fault-offline-20261205]
+    paths: [pipeline-v948-fault.b64, .github/workflows/pipeline-v948-fault.yml]
+permissions:
+  contents: write
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install exact rendering dependencies
+        run: pip install playwright==1.56.0 img2pdf==0.6.3 pypdf==6.21.4 Pillow==13.0.0 httpx==0.28.1 fonttools brotli
+      - name: Extract fixture
+        run: base64 -d pipeline-v948-fault.b64 > /tmp/fixture.zip && unzip -q /tmp/fixture.zip
+      - name: Missing image HTTP 404
+        run: PYTHONPATH=$PWD/v948 BENCH_OUT=$PWD/missing BENCH_PAGES=15 BENCH_FAULT=missing python v948tests/bench.py
+      - name: Force owned tab closed and recover
+        if: always()
+        run: PYTHONPATH=$PWD/v948 BENCH_OUT=$PWD/tabclose BENCH_PAGES=15 BENCH_FAULT=tabclose python v948tests/bench.py
+      - name: Journal and console regression
+        if: always()
+        run: |
+          PYTHONPATH=$PWD/v948 python v948tests/test_journal.py
+          PYTHONPATH=$PWD/v948 python v948tests/test_dashboard.py
+      - name: Preserve fault evidence
+        if: always()
+        run: |
+          mkdir -p results-v948-fault
+          for d in missing tabclose; do
+            if [ -d "$d" ]; then
+              mkdir -p "results-v948-fault/$d"
+              cp "$d"/summary.json "$d"/events.json "$d"/errors.log "results-v948-fault/$d/" || true
+            fi
+          done
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add results-v948-fault
+          git commit -m "Preserve actual offline fault test evidence"
+          git push
