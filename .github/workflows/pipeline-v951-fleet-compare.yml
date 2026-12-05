@@ -1,0 +1,50 @@
+name: V951 one versus five browser throughput
+on:
+  push:
+    branches: [test/scribd-v948-fault-offline-20261205]
+    paths: [.github/workflows/pipeline-v951-fleet-compare.yml]
+permissions:
+  contents: write
+jobs:
+  compare:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: |
+          pip install playwright==1.56.0 img2pdf==0.6.3 pypdf==6.21.4 Pillow==13.0.0 httpx==0.28.1 fonttools brotli
+          base64 -d pipeline-v951-five-chrome.b64 >/tmp/fleet.zip
+          unzip -q /tmp/fleet.zip
+          base64 -d pipeline-v951-fleet-compare.b64 >/tmp/compare.zip
+          unzip -q /tmp/compare.zip
+      - name: Run identical 8 documents twice
+        run: |
+          for n in 1 5; do
+            HITEL_DIAGNOSTICS=1 FLEET_WORKERS=$n PYTHONPATH=$PWD/v951fleet BENCH_OUT=$PWD/run-$n python v951tests/fleet_compare.py
+          done
+          python - <<'PY'
+          from pathlib import Path
+          from pypdf import PdfReader
+          from PIL import ImageChops
+          a=Path('run-1')
+          b=Path('run-5')
+          for p in a.glob('*.pdf'):
+              x,y=PdfReader(p),PdfReader(b/p.name)
+              assert len(x.pages)==len(y.pages)
+              assert all(ImageChops.difference(m.images[0].image.convert('RGB'),n.images[0].image.convert('RGB')).getbbox() is None for m,n in zip(x.pages,y.pages))
+          print('ALL_PDF_PIXELS_MATCH')
+          PY
+      - name: Save throughput comparison
+        run: |
+          for n in 1 5; do
+            mkdir -p results-v951-fleet-compare/$n
+            cp run-$n/summary.json results-v951-fleet-compare/$n/
+          done
+          git config user.email actions@github.com
+          git config user.name github-actions
+          git add results-v951-fleet-compare
+          git commit -m 'Record one versus five browser throughput'
+          for i in 1 2 3 4; do git pull --rebase && git push && exit 0; sleep 1; done
+          exit 1
