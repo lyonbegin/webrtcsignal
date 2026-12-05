@@ -7,7 +7,7 @@ permissions:
   contents: read
 jobs:
   regression:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     strategy:
       fail-fast: false
       matrix:
@@ -22,8 +22,8 @@ jobs:
         with:
           python-version: '3.12'
       - run: |
-          python -m pip install playwright==1.56.0 img2pdf pypdf Pillow httpx fonttools brotli
-          python -m playwright install chromium
+          python -m pip install playwright==1.56.0 img2pdf==0.6.3 pypdf==6.21.4 Pillow==13.0.0 httpx==0.28.1 fonttools brotli
+          google-chrome --version
           sudo apt-get update -qq && sudo apt-get install -y fonts-noto-cjk
       - run: |
           base64 -d pipeline-v948-d4-font-reuse.b64 > d4.zip
