@@ -1,0 +1,57 @@
+name: V951 five independent CDP browsers
+on:
+  push:
+    branches: [test/scribd-v948-fault-offline-20261205]
+    paths: [.github/workflows/pipeline-v951-five-chrome.yml]
+permissions:
+  contents: write
+jobs:
+  linux:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: |
+          pip install playwright==1.56.0 img2pdf==0.6.3 pypdf==6.21.4 Pillow==13.0.0 httpx==0.28.1 fonttools brotli
+          base64 -d pipeline-v951-five-chrome.b64 >/tmp/fleet.zip
+          unzip -q /tmp/fleet.zip
+      - name: Real Chrome five browser document scheduling
+        run: |
+          HITEL_DIAGNOSTICS=1 PYTHONPATH=$PWD/v951fleet BENCH_OUT=$PWD/fleet python v951tests/fleet_bench.py
+      - name: Save evidence
+        if: always()
+        run: |
+          mkdir -p results-v951-five-chrome
+          if [ -f fleet/summary.json ]; then cp fleet/summary.json results-v951-five-chrome/; fi
+          if compgen -G "fleet/diagnostics-*.jsonl" >/dev/null; then gzip -c fleet/diagnostics-*.jsonl >results-v951-five-chrome/diagnostics.jsonl.gz; fi
+          git config user.email actions@github.com
+          git config user.name github-actions
+          git add results-v951-five-chrome
+          git commit -m 'Record actual five browser scheduling evidence' || exit 0
+          git push
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Check PowerShell and real five Chrome CDP launch
+        shell: powershell
+        run: |
+          [IO.File]::WriteAllBytes("$PWD/fleet.zip",[Convert]::FromBase64String((Get-Content pipeline-v951-five-chrome.b64 -Raw)))
+          Expand-Archive fleet.zip -DestinationPath .
+          foreach ($script in @('1_Chrome_Start.ps1','2_Download_Start.ps1')) {
+            $tokens=$null; $errors=$null
+            [System.Management.Automation.Language.Parser]::ParseFile("$PWD/v951fleet/$script",[ref]$tokens,[ref]$errors) | Out-Null
+            if ($errors.Count -gt 0) { throw ($errors | Out-String) }
+          }
+          $env:HITEL_CDP_SELFTEST='1'
+          & .\v951fleet\1_Chrome_Start.ps1
+          for ($port=14155;$port -le 14159;$port++) {
+            $v=Invoke-RestMethod "http://127.0.0.1:$port/json/version"
+            if ($v.Browser -notlike 'Chrome/*') { throw "Bad CDP $port" }
+            Write-Host "PORT_OK $port"
+          }
+          $owned=@(Get-CimInstance Win32_Process -Filter "Name='chrome.exe'" | Where-Object { $_.CommandLine -match 'ScribdFleetProfile-1415[5-9]' -and $_.CommandLine -notmatch '--type=' })
+          if ($owned.Count -ne 5) { throw "Wrong independent Chrome count $($owned.Count)" }
+          Write-Host "WINDOWS_FIVE_PROCESS_PIDS $($owned.ProcessId -join ',')"
