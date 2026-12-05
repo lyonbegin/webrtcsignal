@@ -1,0 +1,42 @@
+name: D1 SVG paint isolation test
+on:
+  push:
+    branches: [test/scribd-v948-fault-offline-20261205]
+    paths: [.github/workflows/pipeline-v948-d1-control.yml]
+permissions:
+  contents: write
+jobs:
+  compare:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: |
+          pip install playwright==1.56.0 img2pdf==0.6.3 pypdf==6.21.4 Pillow==13.0.0 httpx==0.28.1 fonttools brotli
+          base64 -d pipeline-v948-d1-bottleneck.b64 >/tmp/fixture.zip
+          unzip -q /tmp/fixture.zip
+          base64 -d pipeline-v948-d1-control.b64 >/tmp/control.zip
+          unzip -q /tmp/control.zip
+      - name: Compare real renderer with timing-only control
+        run: |
+          export HITEL_DIAGNOSTICS=1 PYTHONPATH=$PWD/v949diag BENCH_PAGES=60 BENCH_VERIFY=0
+          for mode in 0 1; do
+            export BENCH_BYPASS_PAINT=$mode BENCH_OUT=$PWD/control-$mode
+            python v949diagtests/bench_control.py
+            python v949diagtests/analyze_trace.py "$BENCH_OUT"/diagnostics-*.jsonl "$BENCH_OUT"/analysis.json
+          done
+      - name: Save timing evidence only
+        run: |
+          for mode in 0 1; do
+            out=results-v948-d1-control/$mode
+            mkdir -p "$out"
+            cp control-$mode/{analysis,summary}.json "$out/"
+          done
+          git config user.email actions@github.com
+          git config user.name github-actions
+          git add results-v948-d1-control
+          git commit -m 'Save SVG paint isolation measurements'
+          for i in 1 2 3 4; do git pull --rebase && git push && exit 0; sleep 1; done
+          exit 1
