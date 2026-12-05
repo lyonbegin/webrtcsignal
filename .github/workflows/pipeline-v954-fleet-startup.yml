@@ -1,4 +1,4 @@
-name: V9.5.4 startup tab regression
+name: V9.5.5 image route and startup tab regression
 on:
   push:
     paths:
