@@ -1,0 +1,26 @@
+{
+  "workers": [
+    {
+      "worker": 2,
+      "browser_pid": 2371
+    },
+    {
+      "worker": 1,
+      "browser_pid": 2370
+    },
+    {
+      "worker": 3,
+      "browser_pid": 2372
+    },
+    {
+      "worker": 4,
+      "browser_pid": 2742
+    },
+    {
+      "worker": 5,
+      "browser_pid": 2834
+    }
+  ],
+  "peak_render_jobs": 5,
+  "render_jobs": 492
+}
