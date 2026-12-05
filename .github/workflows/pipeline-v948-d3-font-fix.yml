@@ -1,0 +1,54 @@
+name: D3 single tab font timeout recovery
+on:
+  push:
+    branches: [test/scribd-v948-fault-offline-20261205]
+    paths: [.github/workflows/pipeline-v948-d3-font-fix.yml]
+permissions:
+  contents: write
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        fault: [slow, retry, normal]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: |
+          pip install playwright==1.56.0 img2pdf==0.6.3 pypdf==6.21.4 Pillow==13.0.0 httpx==0.28.1 fonttools brotli
+          base64 -d pipeline-v948-d3-font-fix.b64 >/tmp/font.zip
+          unzip -q /tmp/font.zip
+          base64 -d pipeline-v948-d1-bottleneck.b64 >/tmp/old.zip
+          unzip -q /tmp/old.zip
+      - name: Verify real Chrome with injected font delay or failure
+        run: |
+          export FONT_FAULT=${{ matrix.fault }} HITEL_DIAGNOSTICS=1 BENCH_PAGES=15 BENCH_VERIFY=1 PYTHONPATH=$PWD/v948fontfix BENCH_OUT=$PWD/new
+          if [ "$FONT_FAULT" = normal ]; then unset FONT_FAULT; export BENCH_PAGES=60; fi
+          python v948fonttests/bench.py
+          unset FONT_FAULT
+          PYTHONPATH=$PWD/v949diag BENCH_OUT=$PWD/old BENCH_VERIFY=0 python v948fonttests/bench.py
+          python - <<'PY'
+          from pathlib import Path
+          from pypdf import PdfReader
+          from PIL import ImageChops
+          a,b=[PdfReader(next(Path(p).glob('*.pdf'))) for p in ('new','old')]
+          assert len(a.pages)==len(b.pages)
+          assert all(ImageChops.difference(x.images[0].image.convert('RGB'),y.images[0].image.convert('RGB')).getbbox() is None for x,y in zip(a.pages,b.pages))
+          print('PIXEL_MATCH',len(a.pages))
+          PY
+      - name: Record evidence
+        if: always()
+        run: |
+          mkdir -p results-v948-d3-font/${{ matrix.fault }}
+          d=results-v948-d3-font/${{ matrix.fault }}
+          if [ -f new/summary.json ]; then cp new/summary.json "$d"/; fi
+          if compgen -G "new/diagnostics-*.jsonl" >/dev/null; then gzip -c new/diagnostics-*.jsonl > "$d"/diagnostics.jsonl.gz; fi
+          git config user.email actions@github.com
+          git config user.name github-actions
+          git add "$d"
+          git commit -m 'Record D3 font test ${{ matrix.fault }}' || exit 0
+          for i in 1 2 3 4; do git pull --rebase && git push && exit 0; sleep 1; done
+          exit 1
