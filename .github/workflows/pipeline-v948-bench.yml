@@ -2,9 +2,9 @@ name: Offline PDF pipeline V948 benchmark
 on:
   push:
     branches: [test/scribd-v948-pipeline-offline-20261205]
-    paths: [pipeline-v948-bench.b64, .github/workflows/pipeline-v948-bench.yml]
+    paths: [pipeline-v948-bench.b64]
 permissions:
-  contents: read
+  contents: write
 jobs:
   verify:
     runs-on: ubuntu-latest
@@ -26,14 +26,31 @@ jobs:
       - name: Candidate cold 15 pages
         if: always()
         run: PYTHONPATH=$PWD/v948 BENCH_OUT=$PWD/candidate BENCH_PAGES=15 python v948tests/bench.py
+      - name: Baseline stress 60 pages
+        if: always()
+        run: PYTHONPATH=$PWD/v947 BENCH_OUT=$PWD/baseline60 BENCH_PAGES=60 python v948tests/bench.py
       - name: Candidate stress 60 pages
         if: always()
         run: PYTHONPATH=$PWD/v948 BENCH_OUT=$PWD/stress BENCH_PAGES=60 python v948tests/bench.py
-      - uses: actions/upload-artifact@v4
+      - name: Local 528 page stress and terminal regression
         if: always()
-        with:
-          name: pipeline-v948-results
-          path: |
-            baseline/
-            candidate/
-            stress/
+        run: |
+          PYTHONPATH=$PWD/v947 python v948tests/stress_local.py
+          PYTHONPATH=$PWD/v948 python v948tests/stress_local.py
+          PYTHONPATH=$PWD/v948 python v948tests/test_dashboard.py
+      - name: Preserve test evidence without artifact quota
+        if: always()
+        run: |
+          mkdir -p results-v948
+          for d in baseline candidate baseline60 stress; do
+            if [ -d "$d" ]; then
+              mkdir -p "results-v948/$d"
+              cp "$d"/summary.json "$d"/events.json "$d"/errors.log "results-v948/$d/" || true
+              if [ "$d" = candidate ]; then cp "$d"/*.pdf "results-v948/$d/" || true; fi
+            fi
+          done
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add results-v948
+          git commit -m "Preserve offline pipeline test evidence"
+          git push
