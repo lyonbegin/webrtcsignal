@@ -1,0 +1,144 @@
+name: Pulda and Qanda isolated reverse-engineering toolchain
+on:
+  push:
+    branches: [analysis/pulda-qanda-toolchain-20261206]
+    paths: ['.github/workflows/pulda-qanda-analysis.yml']
+  workflow_dispatch:
+    inputs:
+      private_release_tag:
+        description: 'Private repository release tag containing the authorized input ZIPs; optional for toolchain-only test'
+        required: false
+        type: string
+permissions:
+  contents: read
+jobs:
+  reverse-analysis:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 55
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - app: pulda
+            archive: Pulda.zip
+          - app: qanda
+            archive: Qanda.zip
+    env:
+      APP: ${{ matrix.app }}
+      ARCHIVE: ${{ matrix.archive }}
+    steps:
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - name: Prepare isolated directory
+        run: |
+          mkdir -p "$RUNNER_TEMP/re-tools" "$RUNNER_TEMP/re-input" "$RUNNER_TEMP/re-out"
+          echo "TOOLS=$RUNNER_TEMP/re-tools" >> "$GITHUB_ENV"
+          echo "INPUT=$RUNNER_TEMP/re-input" >> "$GITHUB_ENV"
+          echo "OUT=$RUNNER_TEMP/re-out" >> "$GITHUB_ENV"
+      - name: DEX tools (JADX, Apktool, Baksmali, Smali)
+        id: dex
+        continue-on-error: true
+        shell: bash
+        run: |
+          set -euo pipefail
+          curl -fLsS --retry 3 https://github.com/skylot/jadx/releases/download/v1.5.7/jadx-1.5.7.zip -o "$TOOLS/jadx.zip"
+          unzip -q "$TOOLS/jadx.zip" -d "$TOOLS/jadx"
+          curl -fLsS --retry 3 https://github.com/iBotPeaches/Apktool/releases/download/v2.11.1/apktool_2.11.1.jar -o "$TOOLS/apktool.jar"
+          for t in baksmali smali; do
+            curl -fLsS --retry 3 "https://github.com/baksmali/smali/releases/download/3.0.10/$t-3.0.10-fat-release.jar" -o "$TOOLS/$t.jar"
+          done
+          { "$TOOLS/jadx/bin/jadx" --version
+            java -jar "$TOOLS/apktool.jar" --version
+            java -jar "$TOOLS/baksmali.jar" --version
+            java -jar "$TOOLS/smali.jar" --version
+          } | tee "$OUT/dex-tools.txt"
+      - name: Capstone and LIEF and Androguard
+        id: python
+        continue-on-error: true
+        run: |
+          python -m pip install capstone lief androguard
+          python -c 'import capstone,lief,androguard; print("Capstone",capstone.__version__); print("LIEF",lief.__version__); print("Androguard",androguard.__version__)' | tee "$OUT/python-tools.txt"
+      - name: Ghidra headless
+        id: ghidra
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release download Ghidra_12.2_build --repo NationalSecurityAgency/ghidra --pattern 'ghidra_*_PUBLIC_*.zip' --dir "$TOOLS"
+          unzip -q "$TOOLS"/ghidra_*_PUBLIC_*.zip -d "$TOOLS"
+          GHIDRA="$(find "$TOOLS" -name analyzeHeadless -type f | head -1)"
+          test -x "$GHIDRA"
+          mkdir -p "$TOOLS/ghidra-project"
+          "$GHIDRA" "$TOOLS/ghidra-project" smoke -import /bin/true -analysisTimeoutPerFile 60 -deleteProject > "$OUT/ghidra-smoke.txt" 2>&1
+          echo "$GHIDRA" > "$OUT/ghidra-path.txt"
+      - name: DDisasm (official container)
+        id: ddisasm
+        continue-on-error: true
+        run: |
+          docker pull grammatech/ddisasm:latest
+          docker run --rm --entrypoint ddisasm grammatech/ddisasm:latest --version | tee "$OUT/ddisasm.txt"
+          docker image inspect grammatech/ddisasm:latest --format '{{index .RepoDigests 0}}' >> "$OUT/ddisasm.txt"
+      - name: Dyninst (Fedora package in isolated container)
+        id: dyninst
+        continue-on-error: true
+        run: |
+          docker run --rm fedora:43 bash -lc 'dnf -y install dyninst-devel && rpm -q dyninst-devel && ldconfig -p | grep -E "dyninst|symtabAPI|parseAPI"' | tee "$OUT/dyninst.txt"
+      - name: Retrieve authorized private input
+        id: input
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SOURCE_TAG: ${{ inputs.private_release_tag }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [[ -z "$SOURCE_TAG" ]]; then
+            echo 'available=false' >> "$GITHUB_OUTPUT"
+            echo 'INPUT_MISSING: no private input release tag; toolchain checks only' | tee "$OUT/input-status.txt"
+            exit 0
+          fi
+          gh release download "$SOURCE_TAG" --repo "$GITHUB_REPOSITORY" --pattern "$ARCHIVE" --dir "$INPUT"
+          echo 'available=true' >> "$GITHUB_OUTPUT"
+          sha256sum "$INPUT/$ARCHIVE" > "$OUT/input-sha256.txt"
+      - name: Independent APK inventory
+        if: steps.input.outputs.available == 'true'
+        run: |
+          python - <<'PY'
+          from pathlib import Path
+          import zipfile, os, re, struct, json
+          p=Path(os.environ["INPUT"]); out=Path(os.environ["OUT"])
+          with zipfile.ZipFile(p/os.environ["ARCHIVE"]) as outer:
+              records=[]
+              for n in outer.namelist():
+                  if not n.endswith(".apk"): continue
+                  with outer.open(n) as f:
+                      import tempfile, shutil
+                      with tempfile.TemporaryFile() as t:
+                          shutil.copyfileobj(f,t);t.seek(0)
+                          with zipfile.ZipFile(t) as a:
+                              dex=[{"name":x.filename,"bytes":x.file_size,"class_defs":struct.unpack_from("<I",a.open(x).read(112),96)[0]} for x in a.infolist() if re.fullmatch(r"classes\d*\.dex",x.filename)]
+                              records.append({"apk":Path(n).name,"dex":dex,"native_libraries":[x for x in a.namelist() if x.startswith("lib/") and x.endswith(".so")],"layout_count":sum(x.startswith("res/layout") and x.endswith(".xml") for x in a.namelist()),"bundles":[x for x in a.namelist() if x.endswith((".bundle",".hbc"))]})
+              (out/"inventory.json").write_text(json.dumps(records,indent=2))
+          PY
+      - name: Status report
+        if: always()
+        env:
+          DEX_STATUS: ${{ steps.dex.outcome }}
+          PY_STATUS: ${{ steps.python.outcome }}
+          GHIDRA_STATUS: ${{ steps.ghidra.outcome }}
+          DDISASM_STATUS: ${{ steps.ddisasm.outcome }}
+          DYNINST_STATUS: ${{ steps.dyninst.outcome }}
+        run: |
+          printf 'APP=%s\nDEX=%s\nCAPSTONE_LIEF_ANDROGUARD=%s\nGHIDRA=%s\nDDISASM=%s\nDYNINST=%s\n' "$APP" "$DEX_STATUS" "$PY_STATUS" "$GHIDRA_STATUS" "$DDISASM_STATUS" "$DYNINST_STATUS" | tee "$OUT/status.txt"
+          cat "$OUT/input-status.txt" 2>/dev/null || true
+          cat "$OUT/status.txt" >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: ${{ matrix.app }}-analysis-toolchain
+          path: ${{ runner.temp }}/re-out
+          retention-days: 7
+      - name: Require all five tools and DEX toolchain
+        if: always()
+        run: test '${{ steps.dex.outcome }}' = success && test '${{ steps.python.outcome }}' = success && test '${{ steps.ghidra.outcome }}' = success && test '${{ steps.ddisasm.outcome }}' = success && test '${{ steps.dyninst.outcome }}' = success
