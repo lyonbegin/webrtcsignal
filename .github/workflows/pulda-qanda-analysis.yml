@@ -87,7 +87,29 @@ jobs:
         id: dyninst
         continue-on-error: true
         run: |
-          docker run --rm fedora:43 bash -lc 'dnf -y install dyninst-devel && rpm -q dyninst-devel && ldconfig -p | grep -E "dyninst|symtabAPI|parseAPI"' | tee "$OUT/dyninst.txt"
+          mkdir -p "$TOOLS/dyninst-probe"
+          cat > "$TOOLS/dyninst-probe/probe.cpp" <<'CPP'
+          #include "Symtab.h"
+          #include <iostream>
+          #include <vector>
+          int main(int argc, char** argv) {
+              if (argc != 2) return 1;
+              Dyninst::SymtabAPI::Symtab* sym = nullptr;
+              if (!Dyninst::SymtabAPI::Symtab::openFile(sym, argv[1]) || !sym) return 2;
+              std::vector<Dyninst::SymtabAPI::Function*> functions;
+              sym->getAllFunctions(functions);
+              std::cout << "DYNINST_FILE=" << argv[1] << " SYMBOL_FUNCTIONS=" << functions.size() << std::endl;
+              return 0;
+          }
+          CPP
+          cat > "$TOOLS/dyninst-probe/Dockerfile" <<'DOCKER'
+          FROM fedora:43
+          RUN dnf -y install dyninst-devel gcc-c++ && dnf clean all
+          COPY probe.cpp /tmp/probe.cpp
+          RUN inc=$(dirname "$(find /usr/include -name Symtab.h | head -1)") && lib=$(dirname "$(find /usr/lib64 /usr/lib -name libsymtabAPI.so | head -1)") && g++ -std=c++17 -I"$inc" /tmp/probe.cpp -L"$lib" -Wl,-rpath,"$lib" -lsymtabAPI -o /usr/local/bin/dyninst-probe
+          DOCKER
+          docker build -t local/dyninst-audit "$TOOLS/dyninst-probe"
+          docker run --rm local/dyninst-audit bash -lc 'rpm -q dyninst-devel && /usr/local/bin/dyninst-probe /bin/true' | tee "$OUT/dyninst.txt"
       - name: Retrieve authorized private input
         id: input
         env:
@@ -172,8 +194,8 @@ jobs:
           echo "GHIDRA_NATIVE_EXIT=$?"
           timeout 900 docker run --rm -v "$INPUT/native:/work" --entrypoint ddisasm grammatech/ddisasm:latest "/work/$so" --ir "/work/$APP.gtirb" > "$OUT/ddisasm-native.log" 2>&1
           echo "DDISASM_NATIVE_EXIT=$?"
-          docker run --rm -v "$INPUT/native:/work:ro" fedora:43 bash -lc 'dnf -y install dyninst-devel gcc-c++ >/dev/null && rpm -q dyninst-devel && readelf -h "/work/$1"' bash "$so"
-          echo "DYNINST_INSTALL_AND_ELF_HEADER_EXIT=$? (Dyninst function analysis not yet implemented)"
+          timeout 600 docker run --rm -v "$INPUT/native:/work:ro" local/dyninst-audit /usr/local/bin/dyninst-probe "/work/$so" | tee "$OUT/dyninst-native.log"
+          echo "DYNINST_NATIVE_EXIT=$?"
       - name: Status report
         if: always()
         env:
