@@ -2,7 +2,7 @@ name: Pulda and Qanda isolated reverse-engineering toolchain
 on:
   push:
     branches: [analysis/pulda-qanda-toolchain-20261206]
-    paths: ['.github/workflows/pulda-qanda-analysis.yml']
+    paths: ['.github/workflows/pulda-qanda-analysis.yml', 'analysis-inputs/release-tag.txt']
   workflow_dispatch:
     inputs:
       private_release_tag:
@@ -27,6 +27,9 @@ jobs:
       APP: ${{ matrix.app }}
       ARCHIVE: ${{ matrix.archive }}
     steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
@@ -93,6 +96,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
+          if [[ -z "$SOURCE_TAG" && -f analysis-inputs/release-tag.txt ]]; then SOURCE_TAG="$(head -n 1 analysis-inputs/release-tag.txt)"; fi
           if [[ -z "$SOURCE_TAG" ]]; then
             echo 'available=false' >> "$GITHUB_OUTPUT"
             echo 'INPUT_MISSING: no private input release tag; toolchain checks only' | tee "$OUT/input-status.txt"
@@ -121,6 +125,55 @@ jobs:
                               records.append({"apk":Path(n).name,"dex":dex,"native_libraries":[x for x in a.namelist() if x.startswith("lib/") and x.endswith(".so")],"layout_count":sum(x.startswith("res/layout") and x.endswith(".xml") for x in a.namelist()),"bundles":[x for x in a.namelist() if x.endswith((".bundle",".hbc"))]})
               (out/"inventory.json").write_text(json.dumps(records,indent=2))
           PY
+      - name: Actual DEX and resource analysis (private input only)
+        if: steps.input.outputs.available == 'true'
+        shell: bash
+        run: |
+          set -uo pipefail
+          mkdir -p "$INPUT/apks" "$INPUT/dex" "$INPUT/smali" "$INPUT/native"
+          unzip -j -q "$INPUT/$ARCHIVE" '*.apk' -d "$INPUT/apks"
+          for apk in "$INPUT/apks/"*.apk; do
+            unzip -j -o -q "$apk" 'classes*.dex' -d "$INPUT/dex" || true
+            unzip -j -o -q "$apk" 'lib/arm64-v8a/*.so' -d "$INPUT/native" || true
+          done
+          for dex in "$INPUT/dex/"*.dex; do
+            n="$(basename "$dex" .dex)"
+            java -Xmx1200m -jar "$TOOLS/baksmali.jar" disassemble -j 2 "$dex" -o "$INPUT/smali/$n" > "$OUT/baksmali-$n.log" 2>&1
+            echo "$n exit=$? smali_files=$(find "$INPUT/smali/$n" -name '*.smali' | wc -l)" | tee -a "$OUT/dex-analysis.txt"
+          done
+          java -Xmx1800m -jar "$TOOLS/apktool.jar" d -s -f -p "$INPUT/framework" -o "$INPUT/resources" "$INPUT/apks/base.apk" > "$OUT/apktool.log" 2>&1
+          echo "APKTOOL_EXIT=$?" | tee -a "$OUT/dex-analysis.txt"
+          JAVA_OPTS=-Xmx2500m "$TOOLS/jadx/bin/jadx" --no-res --threads-count 2 --decompilation-mode simple -d "$INPUT/jadx" "$INPUT/apks/base.apk" > "$OUT/jadx.log" 2>&1
+          echo "JADX_EXIT=$? JAVA_FILES=$(find "$INPUT/jadx" -name '*.java' | wc -l)" | tee -a "$OUT/dex-analysis.txt"
+          python - <<'PY'
+          import os, pathlib, collections, json, capstone, lief
+          folder=pathlib.Path(os.environ["INPUT"])/"native"
+          result=[]
+          for f in sorted(folder.glob("*.so")):
+              b=lief.parse(str(f))
+              if not b: continue
+              sec=b.get_section(".text")
+              ds=capstone.Cs(capstone.CS_ARCH_ARM64,capstone.CS_MODE_ARM); ds.skipdata=True
+              counts=collections.Counter(x[2] for x in ds.disasm_lite(bytes(sec.content),sec.virtual_address)) if sec else {}
+              result.append({"file":f.name,"machine":str(b.header.machine_type),"text_bytes":sec.size if sec else 0,"decoded_items":sum(counts.values()),"sections":len(b.sections),"dynamic_symbols":len(b.dynamic_symbols)})
+          print(json.dumps(result,indent=2))
+          (pathlib.Path(os.environ["OUT"])/"elf-summary.json").write_text(json.dumps(result,indent=2))
+          PY
+      - name: Native static analysis with Ghidra and DDisasm (private input only)
+        if: steps.input.outputs.available == 'true'
+        shell: bash
+        run: |
+          set -uo pipefail
+          if [[ "$APP" == pulda ]]; then so=libapp.so; else so=libreactnative.so; fi
+          test -f "$INPUT/native/$so" || { echo "MISSING_NATIVE_TARGET=$so"; exit 1; }
+          GHIDRA="$(find "$TOOLS" -name analyzeHeadless -type f | head -1)"
+          mkdir -p "$INPUT/ghidra-project"
+          timeout 900 "$GHIDRA" "$INPUT/ghidra-project" "$APP" -import "$INPUT/native/$so" -analysisTimeoutPerFile 600 -deleteProject > "$OUT/ghidra-native.log" 2>&1
+          echo "GHIDRA_NATIVE_EXIT=$?"
+          timeout 900 docker run --rm -v "$INPUT/native:/work" --entrypoint ddisasm grammatech/ddisasm:latest "/work/$so" --ir "/work/$APP.gtirb" > "$OUT/ddisasm-native.log" 2>&1
+          echo "DDISASM_NATIVE_EXIT=$?"
+          docker run --rm -v "$INPUT/native:/work:ro" fedora:43 bash -lc 'dnf -y install dyninst-devel gcc-c++ >/dev/null && rpm -q dyninst-devel && readelf -h "/work/$1"' bash "$so"
+          echo "DYNINST_INSTALL_AND_ELF_HEADER_EXIT=$? (Dyninst function analysis not yet implemented)"
       - name: Status report
         if: always()
         env:
@@ -133,12 +186,10 @@ jobs:
           printf 'APP=%s\nDEX=%s\nCAPSTONE_LIEF_ANDROGUARD=%s\nGHIDRA=%s\nDDISASM=%s\nDYNINST=%s\n' "$APP" "$DEX_STATUS" "$PY_STATUS" "$GHIDRA_STATUS" "$DDISASM_STATUS" "$DYNINST_STATUS" | tee "$OUT/status.txt"
           cat "$OUT/input-status.txt" 2>/dev/null || true
           cat "$OUT/status.txt" >> "$GITHUB_STEP_SUMMARY"
-      - uses: actions/upload-artifact@v4
+      - name: Print summary in job log (artifact upload quota exceeded)
         if: always()
-        with:
-          name: ${{ matrix.app }}-analysis-toolchain
-          path: ${{ runner.temp }}/re-out
-          retention-days: 7
+        run: |
+          cat "$OUT"/*status.txt "$OUT"/dex-analysis.txt 2>/dev/null || true
       - name: Require all five tools and DEX toolchain
         if: always()
         run: test '${{ steps.dex.outcome }}' = success && test '${{ steps.python.outcome }}' = success && test '${{ steps.ghidra.outcome }}' = success && test '${{ steps.ddisasm.outcome }}' = success && test '${{ steps.dyninst.outcome }}' = success
