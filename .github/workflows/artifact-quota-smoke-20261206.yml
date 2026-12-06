@@ -1,0 +1,27 @@
+name: One-time artifact quota smoke check
+on:
+  push:
+    branches: [analysis/pulda-qanda-toolchain-20261206]
+    paths: ['.github/workflows/artifact-quota-smoke-20261206.yml']
+permissions:
+  actions: write
+  contents: read
+jobs:
+  quota-check:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Prepare tiny probe
+        run: printf 'artifact quota smoke check\n' > quota-probe.txt
+      - name: Verify upload quota
+        id: probe
+        uses: actions/upload-artifact@v4
+        with:
+          name: quota-probe-20261206
+          path: quota-probe.txt
+          retention-days: 1
+      - name: Remove temporary probe
+        if: steps.probe.outcome == 'success'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ARTIFACT_ID: ${{ steps.probe.outputs.artifact-id }}
+        run: gh api --method DELETE "repos/$GITHUB_REPOSITORY/actions/artifacts/$ARTIFACT_ID"
