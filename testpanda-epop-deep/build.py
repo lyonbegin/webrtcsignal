@@ -65,6 +65,7 @@ with zipfile.ZipFile(base) as z:
             cls=c[1]
             # Only ordinary app/engine/AndroidX lifecycle boundaries. Do not instrument protection code.
             factory=cls=='Landroidx/core/app/CoreComponentFactory;'
+            if factory:original_factory=s
             major=factory or cls in (
                 'Lorg/cocos2dx/javascript/AppActivity;','Lorg/cocos2dx/javascript/MyApplication;',
                 'Lorg/cocos2dx/lib/Cocos2dxActivity;','Lorg/cocos2dx/lib/Cocos2dxHelper;',
@@ -148,6 +149,47 @@ with zipfile.ZipFile(base) as z:
             target=work/('patched-'+n)
             run('assemble-'+n,'java','-Xmx3g','-jar',T/'smali.jar','assemble','--api','29','-j','4','-o',target,d)
             changed[n]=target
+# Recover the interface at the observed factory frame from the original, unmodified DEX.
+# Do not log literal values, authentication data or executable code.
+def startup_metadata():
+    roots=[work/n[:-4] for n in dexnames]
+    def lookup(owner,sig):
+        for root in roots:
+            file=root/(owner[1:-1]+'.smali')
+            if not file.is_file():continue
+            data=original_factory if owner=='Landroidx/core/app/CoreComponentFactory;' else file.read_text()
+            for m in method.finditer(data):
+                if m[1].split()[-1]!=sig:continue
+                rows=[x.strip() for x in m[2].splitlines() if x.strip()]
+                info={'owner':owner,'dex':root.name+'.dex','signature':m[1],
+                      'debug_names':[x.split(' #')[0][:130] for x in rows if x.startswith(('.local ','.param '))],
+                      'register_count':next((x for x in rows if x.startswith(('.registers ','.locals '))),None),
+                      'line_numbers':[x for x in rows if x.startswith('.line ')],
+                      'returns':[x.split()[0] for x in rows if x.startswith('return')],
+                      'call_count':sum(x.startswith('invoke-') for x in rows),
+                      'types':sorted(set(re.findall(r'\)(L[^;\s]+;|\[+L[^;\s]+;|[ZBSCIDFJ])',m[2]))),
+                      'has_exception_handler':any(x.startswith('.catch') for x in rows)}
+                return info,rows
+        return {'owner':owner,'signature':sig,'found':False},[]
+    caller,rows=lookup('Landroidx/core/app/CoreComponentFactory;','<clinit>()V')
+    out={'caller':caller}
+    for row in rows:
+        call=re.match(r'(invoke-[^ ]+) \{([^}]*)\}, (L[^;]+;)->(\S+)',row)
+        if not call:continue
+        op,args,owner,sig=call.groups()
+        out['invocation']={'kind':op,'registers':args,'owner':owner,'signature':sig}
+        target,inner=lookup(owner,sig)
+        target['value_categories']=sorted(set(x.split()[0] for x in inner if x.startswith(('const','move-result','move-exception','new-instance','new-array','sget','iget'))))
+        target['call_interfaces']=[x.split('->')[-1].split(' #')[0] for x in inner if x.startswith('invoke-') and '->' in x]
+        out['direct_callee']=target
+        break
+    out['markers']=[x for x in records if x['event'].startswith('Landroidx/core/app/CoreComponentFactory; <clinit>')]
+    if caller.get('dex'):
+        out['original_dex_sha256']=sha((work/caller['dex']).read_bytes())
+    (E/'factory-interface.json').write_text(json.dumps(out,indent=2))
+    print('FACTORY_INTERFACE',json.dumps(out),flush=True)
+startup_metadata()
+
 assert records and changed
 (E/'trace-sites.json').write_text(json.dumps(records,indent=2))
 src=work/'Trace.java';src.write_text('''package epop.diagnostic;
