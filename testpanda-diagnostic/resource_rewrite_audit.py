@@ -26,7 +26,36 @@ def mono(value):
 def css_mono(text):
     return re.sub(r'(?i)(?<![\w-])(fill|stroke|color|stop-color|flood-color|lighting-color)(\s*:\s*)([^;{}]+)',lambda m:m[1]+m[2]+mono(m[3].strip()),text)
 def svg_filter(data):
-    root=ET.fromstring(data)
+    try:
+        root=ET.fromstring(data)
+    except ET.ParseError as ex:
+        # Some files are labeled .svg despite different encodings/formats.
+        print('SVG_PARSE_DIAGNOSTIC',str(ex),'head_hex='+data[:16].hex(),'size='+str(len(data)),flush=True)
+        # Record a separately decoded mislabeled bitmap, if applicable.
+        try:
+            with Image.open(io.BytesIO(data)) as im:
+                rgba=im.convert('RGBA')
+                gray=ImageOps.grayscale(rgba)
+                stage=Image.merge('RGBA',(gray,gray,gray,rgba.getchannel('A')))
+                out=io.BytesIO();stage.save(out,format='PNG')
+                with Image.open(io.BytesIO(out.getvalue())) as check:
+                    assert check.size==im.size and check.convert('RGBA').tobytes()==stage.tobytes()
+                print('SVG_MISLABELED_BITMAP',im.format,im.size,flush=True)
+                return out.getvalue(),1
+        except Exception:
+            pass
+        # Salvage a known harmless SVG text encoding only, preserving geometry.
+        for enc in ('utf-8-sig','utf-16','cp949'):
+            try:
+                raw=data.decode(enc)
+                raw=re.sub(r'(?i)(<\?xml[^>]*encoding\s*=\s*["\'])[^"\']+(["\'])',r'\1UTF-8\2',raw,count=1)
+                root=ET.fromstring(raw.encode('utf-8'))
+                print('SVG_TEXT_ENCODING_RECOVERED',enc,flush=True)
+                break
+            except (UnicodeError,ET.ParseError):
+                continue
+        else:
+            raise ex
     changes=0
     def walk(node):
         nonlocal changes
