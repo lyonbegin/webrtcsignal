@@ -47,6 +47,10 @@ jobs:
           "$B/d8" --lib "$J" --min-api 29 --output extra-menu-dex $(find extra-menu-classes -name '*.class')
           sha256sum extra-menu-dex/classes.dex > extra-resource-evidence/menu-dex-sha256.txt
           echo FIVE_MENU_COMPILE_PASS
+      - name: Prepare ASTC image codec only
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y astcenc
       - name: Audit common resource IDs and transform additional images
         run: .extra-venv/bin/python -u testpanda-diagnostic/plan_extra_resources.py
       - uses: actions/upload-artifact@v4
