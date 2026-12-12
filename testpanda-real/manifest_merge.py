@@ -119,31 +119,7 @@ def manifest_merge(base,modules):
     # Private prewarm service creates the original Application before menu launch.
     service=add('service');nameidx=add('name',0x01010003);expidx=add('exported',0x01010010)
     for owner in ('math','geometry','vocab'):
-        name=add('kr.reader.unified.ExtraWarmService
-    begin=bytearray(hc[app['pos']][1]);st,stride,cnt=struct.unpack_from('<HHH',begin,24)
-    found=0
-    for i in range(cnt):
-        p=16+st+i*stride
-        if hs[U32(begin,p+4)]=='appComponentFactory':
-            struct.pack_into('<I',begin,p+8,factory);struct.pack_into('<I',begin,p+16,factory);found+=1
-    assert found==1
-    parts=[]
-    for pos,(t,x) in enumerate(hc):
-        if pos==app['pos']:parts.extend(top);x=bytes(begin)
-        if pos==app['end']:parts.extend(extra)
-        if existing_query and pos==existing_query['end']:parts.extend(queries)
-        if t==1:x=make_pool(hd)
-        if t==0x180:x=struct.pack('<HHI',0x180,8,8+4*len(hm))+struct.pack('<'+'I'*len(hm),*hm)
-        parts.append(x)
-    b=b''.join(parts);out=struct.pack('<HHI',3,8,len(b)+8)+b
-    _,_,_,_,after=node_tree(out)
-    a=next(x for x in after['children'] if x['tag']=='application')
-    for spec in specs:
-        for old,new in spec['entries'].items():
-            matches=[x for x in a['children'] if x['tag'] in COMP and x['attrs'].get('name')==new]
-            assert len(matches)==1 and matches[0]['attrs']['process']==':tp_'+spec['owner'],(spec['owner'],old)
-    return out,specs
-+owner.capitalize());proc=add(':tp_'+owner)
+        name=add('kr.reader.unified.ExtraWarmService$'+owner.capitalize());proc=add(':tp_'+owner)
         attrs=struct.pack('<IIIHBBI',ns,nameidx,name,8,0,3,name)+struct.pack('<IIIHBBI',ns,expidx,NIL,8,0,18,0)+struct.pack('<IIIHBBI',ns,pidx,proc,8,0,3,proc)
         extra.extend([struct.pack('<HHI',0x102,16,36+len(attrs))+struct.pack('<IIIIHHHHHH',0,NIL,NIL,service,20,20,3,0,0,0)+attrs,struct.pack('<HHIIIII',0x103,16,24,0,NIL,NIL,service)])
     factory=add('kr.reader.unified.ExtraFactory')
