@@ -1,0 +1,94 @@
+name: Qanda installed ABI SoLoader compatibility test
+on:
+  push:
+    branches: [test/testpanda-api29-arm64-kvm-20261212]
+    paths: ['.github/workflows/testpanda-qanda-soloader-patch.yml','testpanda-diagnostic/patch_qanda_soloader.py','testpanda-diagnostic/build_qanda_soloader.py']
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - name: Retrieve and verify unchanged Qanda input
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          mkdir -p private-inputs evidence
+          gh release download testpanda-original-input-20261212 --repo "$GITHUB_REPOSITORY" --pattern Qanda.zip --dir private-inputs
+          echo '8f7ee14a1bb9b7ecc8c985feacca4d06685711a80af0b8ec5a83e9463f7a04fa  private-inputs/Qanda.zip' | sha256sum -c -
+          python3 testpanda-diagnostic/build_qanda_soloader.py prepare | tee evidence/input-hashes.txt
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Add ARM64 search paths only and rebuild DEX
+        run: |
+          set -euo pipefail
+          curl -fL --retry 3 https://github.com/baksmali/smali/releases/download/3.0.10/baksmali-3.0.10-fat-release.jar -o work/baksmali.jar
+          curl -fL --retry 3 https://github.com/baksmali/smali/releases/download/3.0.10/smali-3.0.10-fat-release.jar -o work/smali.jar
+          printf '%s\n' '37ae4a41a8886e15c20b8362fa4250f96bbdb55e1a608199ad8b5dff068b588f  work/baksmali.jar' '32fa0e88a6c397b3922201adf5f3e534fbaed5a663c71d0c558c3ddce0af844a  work/smali.jar' | sha256sum -c -
+          java -Xmx3g -jar work/baksmali.jar disassemble --api 29 -j 4 -o work/smali work/classes2.dex
+          python3 testpanda-diagnostic/patch_qanda_soloader.py work/smali
+          java -Xmx3g -jar work/smali.jar assemble --api 29 -j 4 -o work/classes2-patched.dex work/smali
+          python3 testpanda-diagnostic/build_qanda_soloader.py repack | tee evidence/payload-diff.txt
+      - name: Align and consistently sign three diagnostic splits
+        run: |
+          set -euo pipefail
+          bt="$ANDROID_HOME/build-tools/35.0.0"
+          if [ ! -x "$bt/apksigner" ]; then sdkmanager 'build-tools;35.0.0'; fi
+          keytool -genkeypair -keystore work/diagnostic.jks -storepass android -keypass android -alias diagnostic -dname CN=Diagnostic -keyalg RSA -keysize 2048 -validity 30
+          mkdir -p patched-inputs/qanda
+          for f in work/unsigned/*.apk; do
+            n="$(basename "$f")"
+            "$bt/zipalign" -P 16 -f 4 "$f" "work/aligned-$n"
+            "$bt/apksigner" sign --ks work/diagnostic.jks --ks-pass pass:android --key-pass pass:android --out "patched-inputs/qanda/$n" "work/aligned-$n"
+            "$bt/apksigner" verify --verbose --print-certs "patched-inputs/qanda/$n" | tee "evidence/$n.signature.txt"
+            "$bt/zipalign" -c -P 16 4 "patched-inputs/qanda/$n"
+          done
+          python3 - <<'PY'
+          from pathlib import Path
+          src=Path('testpanda-diagnostic/kyobo-parity-originals.py').read_text()
+          src='\n'.join(l for l in src.splitlines() if not l.startswith("original('PULDA'"))+'\n'
+          src=src.replace('private-inputs/{folder}', 'patched-inputs/{folder}').replace("'SoLoader','ndk_translation'", "'TP_SOLOADER','SoLoader','ndk_translation'")
+          Path('work/test_qanda.py').write_text(src)
+          PY
+      - name: Reuse previously downloaded API36 system image
+        shell: bash
+        run: |
+          test -c /dev/kvm
+          sudo chmod a+rw /dev/kvm
+          p="$ANDROID_HOME/system-images/android-36/google_apis/x86_64"
+          if [ -e "$p" ]; then sudo chown -R "$(id -u):$(id -g)" "$p"; fi
+      - name: Resolve SDK path
+        id: sdk-path
+        run: echo "dir=$ANDROID_HOME" >> "$GITHUB_OUTPUT"
+      - uses: actions/cache/restore@v4
+        with:
+          path: ${{ steps.sdk-path.outputs.dir }}/system-images/android-36/google_apis/x86_64
+          key: tp-api36-google-apis-x86_64-ubuntu24-v1
+      - name: Same Android emulator configuration as verified Kyobo eBook
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 36
+          target: google_apis
+          arch: x86_64
+          profile: pixel_6
+          cores: 4
+          ram-size: 4096M
+          disable-animations: true
+          emulator-boot-timeout: 480
+          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim
+          script: python -u work/test_qanda.py
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: qanda-soloader-patch-evidence
+          path: evidence/
+      - name: Remove original inputs
+        if: always()
+        run: rm -rf private-inputs patched-inputs work
