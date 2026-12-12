@@ -58,37 +58,75 @@ with zipfile.ZipFile(base) as z:
         raw=work/n;raw.write_bytes(z.read(n));d=work/n[:-4]
         run('disassemble-'+n,'java','-Xmx3g','-jar',T/'baksmali.jar','disassemble','--api','29','-j','4','-o',d,raw)
         count=0
-        for f in d.rglob('*.smali'):
+        for f in sorted(d.rglob('*.smali')):
             s=f.read_text()
             c=re.search(r'(?m)^\.class .*?(L[^;]+;)$',s)
             if not c:continue
             cls=c[1]
             # Only ordinary app/engine/AndroidX lifecycle boundaries. Do not instrument protection code.
-            if not cls.startswith(('Lorg/cocos2dx/','Landroidx/core/app/CoreComponentFactory;')):continue
+            factory=cls=='Landroidx/core/app/CoreComponentFactory;'
+            major=factory or cls in (
+                'Lorg/cocos2dx/javascript/AppActivity;','Lorg/cocos2dx/javascript/MyApplication;',
+                'Lorg/cocos2dx/lib/Cocos2dxActivity;','Lorg/cocos2dx/lib/Cocos2dxHelper;',
+                'Lorg/cocos2dx/lib/CanvasRenderingContext2DImpl;','Lorg/cocos2dx/lib/Cocos2dxRenderer;',
+                'Lorg/cocos2dx/lib/Cocos2dxGLSurfaceView;','Landroidx/startup/InitializationProvider;',
+                'Landroidx/startup/AppInitializer;','Lorg/cocos2dx/javascript/Helper;',
+                'Lorg/cocos2dx/javascript/Widget;','Lorg/cocos2dx/javascript/GDPRConsentHelper;')
+            if not (major or cls.startswith('Lorg/cocos2dx/')):continue
+            def report(reg,kind):
+                return '    invoke-static/range {'+reg+' .. '+reg+'}, Lepop/diagnostic/Trace;->'+kind+'(Ljava/lang/Object;)V\n'
             def inject(m):
                 head,body=m.groups()
                 if re.search(r'\b(native|abstract)\b',head):return m.group()
-                sig=head.split()[-1];label=cls+' '+sig
-                life=bool(re.match(r'(?:attachBaseContext|onCreate|onStart|onResume|onPause|onDestroy|init|instantiateApplication|instantiateActivity|instantiateClassLoader|onAttach|onNewIntent)\(',sig))
-                if cls in ('Landroidx/core/app/CoreComponentFactory;','Lorg/cocos2dx/javascript/AppActivity;'):
-                    life=life or sig.startswith('<clinit>(') or sig.startswith('<init>(')
-                # Keep caller-sensitive native loader invocation in its original method.
-                pat=re.compile(r'(?m)^(    invoke-static(?:/range)? \{([vp]\d+)(?: \.\. \2)?\}, Ljava/lang/System;->(loadLibrary|load)\(Ljava/lang/String;\)V)\s*$')
-                def native(x):
-                    reg=x[2]
-                    return marker(label+' '+x[3]+' BEGIN')+'    invoke-static/range {'+reg+' .. '+reg+'}, Lepop/diagnostic/Trace;->library(Ljava/lang/String;)V\n'+x[1]+'\n'+marker(label+' '+x[3]+' RETURN').rstrip('\n')
-                body=pat.sub(native,body)
-                if life:
-                    q=re.search(r'(?m)^    (?![.#:\s])\S+.*$',body)
-                    if q:
-                        body=body[:q.start()]+marker(label+' ENTER')+body[q.start():]
-                        def ret(x):
-                            line=x[0];extra=''
-                            if sig.startswith('instantiateApplication(') and 'return-object' in line:
-                                reg=line.split()[-1];extra='    invoke-static/range {'+reg+' .. '+reg+'}, Lepop/diagnostic/Trace;->app(Ljava/lang/Object;)V\n'
-                            return extra+marker(label+' RETURN')+line
-                        body=re.sub(r'(?m)^    return(?:-void|-object|-wide)?(?: [vp]\d+)?$',ret,body)
-                return head+'\n'+body+'.end method'
+                sig=head.split()[-1];name=sig.split('(')[0];label=cls+' '+sig
+                life=name in ('attachBaseContext','onCreate','onStart','onResume','onPause','onDestroy','init','instantiateApplication','instantiateActivity','instantiateClassLoader','onAttach','onNewIntent','onLoadNativeLibraries')
+                if major:
+                    life=life or factory or name in ('<clinit>','<init>','onSurfaceCreated','onSurfaceChanged','onCreateView','onWindowFocusChanged','onCreateView','onAttachedToWindow','onStop','discoverAndInitialize','doInitialize','initializeComponent','onConfigurationChanged','onActivityCreated','onActivityStarted','onActivityResumed','onCreateApplication','initView')
+                lines=body.splitlines(True)
+                pre={};post={}
+                def add(d,i,label):d[i]=d.get(i,'')+marker(label)
+                first=True;seq=0
+                for i,line in enumerate(lines):
+                    if not re.match(r'^    [a-z]',line):continue
+                    op=line.strip()
+                    if first and life:
+                        add(pre,i,label+' ENTER');first=False
+                        if sig=='onCreate(Landroid/os/Bundle;)V' and major and ' static ' not in head:
+                            pre[i]+=report('p1','state')
+                    if life and re.fullmatch(r'return(?:-void|-object|-wide)?(?: [vp]\d+)?',op):
+                        if factory and op.startswith('return-object'):
+                            pre[i]=pre.get(i,'')+report(op.split()[-1],'type')
+                        add(pre,i,label+' RETURN')
+                    if life and (op.startswith('move-exception ') or op.startswith('throw ')):
+                        where=post if op.startswith('move-exception') else pre
+                        add(where,i,label+' '+op.split()[0])
+                        where[i]+=report(op.split()[-1],'type')
+                    if name=='onLoadNativeLibraries' and op.startswith('iget-object ') and '->metaData:' in op:
+                        add(pre,i,label+' metadata BEGIN')
+                        add(post,i,label+' metadata RETURN')
+                        post[i]+=report(op.split()[1].rstrip(','),'type')
+                    call=re.match(r'invoke-\S+ \{([^}]*)\}, (L[^;]+;)->([^ (]+)\(',op)
+                    if not call:continue
+                    args,owner,methodname=call.groups()
+                    loader=owner=='Ljava/lang/System;' and methodname in ('load','loadLibrary')
+                    if not (loader or major and life):continue
+                    seq+=1
+                    public=owner.startswith(('Landroid/','Landroidx/','Lorg/cocos2dx/','Ljava/','Ljavax/','Lkotlin/'))
+                    desc=label+' call#'+str(seq)+' '+(owner+'->'+methodname if public else 'external')
+                    j=i+1
+                    while j<len(lines) and (not lines[j].strip() or lines[j].strip().startswith(('.',':','#'))):j+=1
+                    result=j<len(lines) and lines[j].strip().startswith('move-result')
+                    end=j if result else i
+                    add(pre,i,desc+' BEGIN')
+                    if loader:pre[i]+=report(args.split()[0],'libraryName')
+                    if name=='onLoadNativeLibraries' and methodname=='getString':
+                        pre[i]+=report(args.split(',')[-1].strip(),'key')
+                    add(post,end,desc+' RETURN')
+                    if result and lines[j].strip().startswith('move-result-object') and name=='onLoadNativeLibraries':
+                        how={'getString':'libraryName','getPackageName':'packageName'}.get(methodname,'type')
+                        post[end]+=report(lines[j].split()[1],how)
+                result=''.join(pre.get(i,'')+v+post.get(i,'') for i,v in enumerate(lines))
+                return head+'\n'+result+'.end method'
             if cls in ('Lorg/cocos2dx/lib/Cocos2dxActivity;','Lorg/cocos2dx/javascript/AppActivity;'):
                 summary={'class':cls,'dex':n,'methods':{}}
                 for match in method.finditer(s):
@@ -119,8 +157,11 @@ import android.os.Build;
 import android.util.Log;
 public final class Trace {
   public static void mark(String event){Log.i("EPOP_TRACE",event+" pid="+android.os.Process.myPid()+" tid="+android.os.Process.myTid()+" elapsedNs="+android.os.SystemClock.elapsedRealtimeNanos()+" sdk="+Build.VERSION.SDK_INT+" abi="+java.util.Arrays.toString(Build.SUPPORTED_ABIS));}
-  public static void library(String name){Log.i("EPOP_TRACE","SO requested="+name);}
-  public static void app(Object a){if(a instanceof Application){Application x=(Application)a;Log.i("EPOP_TRACE","factory result class="+x.getClass().getName()+" loader="+x.getClass().getClassLoader());}}
+  public static void type(Object v){mark("type="+(v==null?"null":v.getClass().getName()));}
+  public static void state(Object v){mark("savedInstanceState="+(v==null?"null":"present"));}
+  public static void libraryName(Object v){mark("library="+(v instanceof String?new java.io.File((String)v).getName():"null"));}
+  public static void packageName(Object v){mark("package="+String.valueOf(v));}
+  public static void key(Object v){mark("metadata key="+String.valueOf(v));}
 '''+''.join(helpers)+'}')
 classes=work/'java';classes.mkdir();d8=work/'d8';d8.mkdir()
 run('javac','javac','-source','8','-target','8','-classpath',J,'-d',classes,src)
@@ -147,3 +188,4 @@ for f in files:
         manifest_diff.append({'split':f.name,'changed':delta,'unchanged':sum(x.get(k)==v for k,v in y.items())})
 (E/'entry-byte-diff.json').write_text(json.dumps(manifest_diff,indent=2))
 print('STANDALONE_TRACE_READY',len(records),'sites; native original bytes verified',flush=True)
+
