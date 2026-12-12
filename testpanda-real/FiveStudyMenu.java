@@ -36,11 +36,21 @@ final class FiveStudyMenu {
         return null;
     }
     private static int dp(Activity a,int n){return Math.round(n*a.getResources().getDisplayMetrics().density);}
+    private static boolean warmRequested;
+    private static void prewarm(Activity a){
+        if(warmRequested||ExtraRuntime.active())return;
+        warmRequested=true;
+        for(Class<?> service:new Class<?>[]{ExtraWarmService.Math.class,ExtraWarmService.Geometry.class,ExtraWarmService.Vocab.class}){
+            try{a.startService(new Intent(a,service));Log.i("TP_REAL","PREWARM_REQUEST "+service.getName());}
+            catch(RuntimeException ex){Log.e("TP_REAL","PREWARM_FAILED "+service.getName(),ex);}
+        }
+    }
     static void attach(Activity a) {
         Route current=owner(a);
         if(current==null)current=ExtraRuntime.currentRoute();
         if(current==null||a.isFinishing()||a.isDestroyed())return;
         previous.put(current,new WeakReference<>(a));
+        prewarm(a);
         View v=a.getWindow().getDecorView();
         if(!(v instanceof FrameLayout))return;
         FrameLayout root=(FrameLayout)v;
