@@ -1,0 +1,98 @@
+package kr.reader.unified;
+import android.app.Application;
+import android.content.Context;
+import android.os.Build;
+import android.os.Process;
+import android.os.SystemClock;
+import android.util.Log;
+import java.io.*;
+import java.security.MessageDigest;
+import java.util.*;
+import java.util.zip.*;
+public final class ModuleFiles {
+  public final String owner; public final List<File> apks; public final File nativeDirectory; public final ModuleLoader loader;
+  private static final String TAG="TP_STARTUP";
+  private static final char[] HEX="0123456789abcdef".toCharArray();
+  private ModuleFiles(String owner,List<File> apks,File nativeDirectory,ModuleLoader loader) {
+    this.owner=owner; this.apks=Collections.unmodifiableList(apks);this.nativeDirectory=nativeDirectory;this.loader=loader;
+  }
+  private static File mkdir(File d) throws IOException {
+    if(!d.isDirectory()&&!d.mkdirs()&&!d.isDirectory())throw new IOException("Cannot mkdir "+d);
+    return d;
+  }
+  private static String hex(byte[] data){
+    char[] out=new char[data.length*2];
+    for(int i=0;i<data.length;i++){int b=data[i]&255;out[2*i]=HEX[b>>>4];out[2*i+1]=HEX[b&15];}
+    return new String(out);
+  }
+  private static String hash(File p)throws Exception{
+    MessageDigest digest=MessageDigest.getInstance("SHA-256");
+    try(InputStream in=new FileInputStream(p)){byte[] buf=new byte[65536];int n;while((n=in.read(buf))!=-1)digest.update(buf,0,n);}
+    return hex(digest.digest());
+  }
+  private static boolean nameOkay(String s){
+    if(!s.endsWith(".apk")||s.length()<=4)return false;
+    for(int i=0;i<s.length();i++){char c=s.charAt(i);if(!(c>='a'&&c<='z'||c>='A'&&c<='Z'||c>='0'&&c<='9'||c=='_'||c=='-'||c=='.'))return false;}
+    return true;
+  }
+  private static boolean digestOkay(String s){
+    if(s.length()!=64)return false;
+    for(int i=0;i<s.length();i++){char c=s.charAt(i);if(!(c>='a'&&c<='f'||c>='0'&&c<='9'))return false;}
+    return true;
+  }
+  private static void note(String name,long start){Log.i(TAG,name+" elapsed_ms="+(SystemClock.elapsedRealtime()-start));}
+  public static ModuleFiles stage(Context host,String owner)throws Exception {
+    long start=SystemClock.elapsedRealtime();
+    Log.i(TAG,"PULDA_STAGE_BEGIN process="+Application.getProcessName());
+    if(!"pulda".equals(owner))throw new IllegalArgumentException("Unexpected module");
+    if(!host.getPackageName().equals(Application.getProcessName()))throw new IllegalStateException("Unexpected host process");
+    File root=mkdir(new File(host.getFilesDir(),"modules/"+owner));
+    List<File> parts=new ArrayList<>();
+    try(BufferedReader reader=new BufferedReader(new InputStreamReader(host.getAssets().open("modules/"+owner+"/parts.tsv"),"UTF-8"))){
+      String row;
+      while((row=reader.readLine())!=null){
+        int tab=row.indexOf('\t');
+        if(tab<=0||row.indexOf('\t',tab+1)!=-1)throw new IOException("Invalid APK inventory");
+        String name=row.substring(0,tab),expected=row.substring(tab+1);
+        if(!nameOkay(name)||!digestOkay(expected))throw new IOException("Invalid APK inventory");
+        File part=new File(root,expected+"-"+name);
+        if(!part.exists()){
+          File temp=File.createTempFile("stage-",".apk",root);
+          try{
+            MessageDigest md=MessageDigest.getInstance("SHA-256");
+            try(InputStream in=host.getAssets().open("modules/"+owner+"/"+name);FileOutputStream out=new FileOutputStream(temp)){
+              if(!temp.setReadOnly())throw new IOException("Cannot seal code file");
+              byte[] b=new byte[65536];int n;while((n=in.read(b))!=-1){out.write(b,0,n);md.update(b,0,n);}out.getFD().sync();
+            }
+            if(!expected.equals(hex(md.digest())))throw new IOException("Input hash mismatch");
+            if(!temp.renameTo(part))throw new IOException("Cannot commit APK");
+            // Check the actual persisted payload once, without the first-write duplicate digest.
+          } finally {temp.delete();}
+        }
+        if(!expected.equals(hash(part)))throw new IOException("Stored APK hash mismatch");
+        parts.add(part);note("PULDA_PART_VERIFIED "+name,start);
+      }
+    }
+    if(parts.isEmpty())throw new IOException("No APKs");
+    Set<String> available=new HashSet<>();
+    for(File part:parts)try(ZipFile zip=new ZipFile(part)){
+      Enumeration<? extends ZipEntry> entries=zip.entries();
+      while(entries.hasMoreElements()){
+        String n=entries.nextElement().getName();
+        if(!n.startsWith("lib/")||!n.endsWith(".so"))continue;
+        int slash=n.indexOf('/',4);
+        if(slash>4&&n.indexOf('/',slash+1)<0)available.add(n.substring(4,slash));
+      }
+    }
+    note("PULDA_ABI_ENUMERATED",start);
+    String abi=null;for(String a:(Process.is64Bit()?Build.SUPPORTED_64_BIT_ABIS:Build.SUPPORTED_32_BIT_ABIS))if(available.contains(a)){abi=a;break;}
+    if(!available.isEmpty()&&abi==null)throw new IOException("No process-compatible native ABI: "+available);
+    File nativeDir=new File(host.getApplicationInfo().nativeLibraryDir);
+    String nativePath=nativeDir.getAbsolutePath();if(abi!=null)nativePath+=File.pathSeparator+host.getApplicationInfo().sourceDir+"!/lib/"+abi;
+    StringBuilder path=new StringBuilder();for(File p:parts){if(path.length()>0)path.append(File.pathSeparator);path.append(p.getAbsolutePath());}
+    File cache=mkdir(new File(host.getCodeCacheDir(),"modules/"+owner));note("PULDA_LOADER_BEGIN",start);
+    ModuleLoader loader=new ModuleLoader(path.toString(),cache.getAbsolutePath(),nativePath);
+    note("PULDA_STAGE_END",start);
+    return new ModuleFiles(owner,parts,nativeDir,loader);
+  }
+}
