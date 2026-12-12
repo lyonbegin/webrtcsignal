@@ -1,0 +1,82 @@
+name: TestPanda exact Kyobo eBook runtime parity
+on:
+  push:
+    branches: [test/testpanda-api29-arm64-kvm-20261212]
+    paths: ['.github/workflows/testpanda-kyobo-parity.yml', 'testpanda-diagnostic/kyobo-parity-originals.py']
+  workflow_dispatch:
+    inputs:
+      input_run_id: {type: string, required: false}
+      input_artifact: {type: string, required: false}
+permissions:
+  contents: read
+  actions: read
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        if: inputs.input_run_id != '' && inputs.input_artifact != ''
+        with:
+          run-id: ${{ inputs.input_run_id }}
+          name: ${{ inputs.input_artifact }}
+          github-token: ${{ github.token }}
+          path: private-inputs
+      - name: Retrieve original APKs from existing repository release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p private-inputs evidence
+          for name in Qanda.zip Pulda.zip; do
+            if [ -f "$name" ] && [ ! -f "private-inputs/$name" ]; then cp "$name" private-inputs/; fi
+          done
+          if ! { [ -f private-inputs/Qanda.zip ] && [ -f private-inputs/Pulda.zip ]; } && ! { [ -f private-inputs/qanda/base.apk ] && [ -f private-inputs/pulda/base.apk ]; }; then
+            gh release download testpanda-original-input-20261212 --repo "$GITHUB_REPOSITORY" --pattern 'Qanda.zip' --pattern 'Pulda.zip' --dir private-inputs --skip-existing
+          fi
+          if [ -f private-inputs/Qanda.zip ] && [ -f private-inputs/Pulda.zip ]; then
+            (cd private-inputs && printf '%s\n' '8f7ee14a1bb9b7ecc8c985feacca4d06685711a80af0b8ec5a83e9463f7a04fa  Qanda.zip' 'c77730b6a522087b5a9983508b11b6e0152e31cafac36cd4863d6045582eec1c  Pulda.zip' | sha256sum -c -) | tee evidence/source-zip-hashes.txt
+          fi
+          python3 testpanda-diagnostic/prepare_originals.py private-inputs | tee evidence/original-input-verification.txt
+          (cd private-inputs && sha256sum -c SHA256SUMS.txt) | tee evidence/original-file-hashes.txt
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Reuse previously downloaded API36 system image
+        shell: bash
+        run: |
+          test -c /dev/kvm
+          sudo chmod a+rw /dev/kvm
+          p="$ANDROID_HOME/system-images/android-36/google_apis/x86_64"
+          if [ -e "$p" ]; then sudo chown -R "$(id -u):$(id -g)" "$p"; fi
+      - name: Resolve SDK path
+        id: sdk-path
+        run: echo "dir=$ANDROID_HOME" >> "$GITHUB_OUTPUT"
+      - uses: actions/cache/restore@v4
+        with:
+          path: ${{ steps.sdk-path.outputs.dir }}/system-images/android-36/google_apis/x86_64
+          key: tp-api36-google-apis-x86_64-ubuntu24-v1
+      - name: Same Android emulator configuration as verified Kyobo eBook
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 36
+          target: google_apis
+          arch: x86_64
+          profile: pixel_6
+          cores: 4
+          ram-size: 4096M
+          disable-animations: true
+          emulator-boot-timeout: 480
+          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim
+          script: python -u testpanda-diagnostic/kyobo-parity-originals.py
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: testpanda-kyobo-parity-evidence
+          path: evidence/
+      - name: Remove original inputs
+        if: always()
+        run: rm -rf private-inputs
