@@ -1,6 +1,6 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android" package="kr.testpanda.bridge">
 <uses-sdk android:minSdkVersion="29" android:targetSdkVersion="32"/>
-<application android:name=".HostApplication" android:appComponentFactory=".ModuleFactory" android:label="TestPanda Bridge" android:allowBackup="false" android:theme="@android:style/Theme.Material.Light.NoActionBar">
+<application android:name=".HostApplication" android:appComponentFactory=".ModuleFactory" android:label="테스트 풀다 quanda" android:allowBackup="false" android:theme="@android:style/Theme.Material.Light.NoActionBar">
 <activity android:name=".HostActivity" android:exported="true"><intent-filter><action android:name="android.intent.action.MAIN"/><category android:name="android.intent.category.LAUNCHER"/></intent-filter></activity>
 <activity android:name="kr.testpanda.guest.PracticeActivity" android:exported="false"/>
 <provider android:name="kr.testpanda.guest.GuestProvider" android:authorities="kr.testpanda.bridge.practice" android:exported="false"/>
