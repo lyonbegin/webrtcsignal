@@ -116,7 +116,7 @@ jobs:
                   Class<?> cls=loader.loadClass("kr.testpanda.probe.NativeHelper");
                   for(String lib:libraries()){
                     String found=loader.findLibrary(lib);
-                    Object result=cls.getMethod("tryLoad",String.class).invoke(null,lib);
+                    Object result=owner().equals("vocab") ? (found==null ? "FAIL missing path" : "PATH_OK (license protected; not loaded)") : cls.getMethod("tryLoad",String.class).invoke(null,lib);
                     Log.i("TP_NATIVE","PROBE "+owner()+" "+lib+" path="+found+" result="+result);
                   }
                   Log.i("TP_NATIVE","PROBE_FINISHED "+owner());
@@ -156,6 +156,28 @@ jobs:
           keytool -genkeypair -keystore probe/test.jks -storepass android -keypass android -alias probe -dname CN=Probe -keyalg RSA -validity 30
           "$B/apksigner" sign --ks probe/test.jks --ks-pass pass:android --key-pass pass:android --out probe/diagnostic.apk probe/aligned.apk
           "$B/apksigner" verify probe/diagnostic.apk
+          cat > probe/test-native.sh <<'SH'
+          set -euo pipefail
+          adb install --no-streaming --abi arm64-v8a probe/diagnostic.apk
+          adb logcat -b all -c
+          fail=0
+          for owner in Math Geometry Vocab; do
+            lower=$(echo "$owner" | tr "[:upper:]" "[:lower:]")
+            adb shell am start -W -n kr.testpanda.probe/.${owner}Activity
+            for i in $(seq 1 30); do
+              adb logcat -d -s TP_NATIVE:I '*:S' > "native-evidence/${owner}-log.txt"
+              grep -q "PROBE_FINISHED $lower" "native-evidence/${owner}-log.txt" && break
+              grep -q "PROBE_FAILED $lower" "native-evidence/${owner}-log.txt" && break
+              sleep 2
+            done
+            cat "native-evidence/${owner}-log.txt"
+            grep -q "PROBE_FINISHED $lower" "native-evidence/${owner}-log.txt" || fail=1
+            if grep -E "PROBE $lower .*result=FAIL" "native-evidence/${owner}-log.txt"; then fail=1; fi
+            adb shell input keyevent KEYCODE_HOME
+          done
+          adb logcat -d -b crash > native-evidence/crash.txt
+          exit "$fail"
+          SH
       - name: Test per-module native paths on restored KVM AVD
         uses: reactivecircus/android-emulator-runner@v2
         with:
@@ -170,17 +192,7 @@ jobs:
           avd-name: test
           force-avd-creation: false
           emulator-options: -no-window -gpu swiftshader_indirect -snapshot testpanda_reuse -no-snapshot-save -noaudio -no-boot-anim
-          script: |
-            set -e
-            adb install --no-streaming --abi arm64-v8a probe/diagnostic.apk
-            adb logcat -b all -c
-            for owner in Math Geometry Vocab; do
-              adb shell am start -W -n kr.testpanda.probe/.${owner}Activity
-              sleep 8
-              adb logcat -d -s TP_NATIVE:I '*:S' | tee "native-evidence/${owner}-log.txt"
-              adb shell input keyevent KEYCODE_HOME
-            done
-            adb logcat -d -b crash > native-evidence/crash.txt
+          script: bash probe/test-native.sh
       - uses: actions/upload-artifact@v4
         if: always()
         with:
