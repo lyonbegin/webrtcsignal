@@ -2,7 +2,7 @@ name: TestPanda Android 10 SDK and ARM64 KVM environment
 on:
   push:
     branches: [test/testpanda-api29-arm64-kvm-20261212]
-    paths: ['.github/workflows/testpanda-api29-arm64-kvm.yml']
+    paths: ['.github/workflows/testpanda-api29-arm64-kvm.yml', 'private-inputs/**', 'Qanda.zip', 'Pulda.zip', 'testpanda-diagnostic/prepare_originals.py']
   workflow_dispatch:
     inputs:
       input_run_id: {type: string, required: false}
@@ -16,6 +16,29 @@ jobs:
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        if: inputs.input_run_id != '' && inputs.input_artifact != ''
+        with:
+          run-id: ${{ inputs.input_run_id }}
+          name: ${{ inputs.input_artifact }}
+          github-token: ${{ github.token }}
+          path: private-inputs
+      - name: Retrieve original APKs directly from private repository or release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          test '${{ github.event.repository.private }}' = true
+          mkdir -p private-inputs evidence
+          for name in Qanda.zip Pulda.zip; do
+            if [ -f "$name" ] && [ ! -f "private-inputs/$name" ]; then cp "$name" private-inputs/; fi
+          done
+          if ! { [ -f private-inputs/Qanda.zip ] && [ -f private-inputs/Pulda.zip ]; } && ! { [ -f private-inputs/qanda/base.apk ] && [ -f private-inputs/pulda/base.apk ]; }; then
+            gh release download testpanda-original-input-20261212 --repo "$GITHUB_REPOSITORY" --pattern 'Qanda.zip' --pattern 'Pulda.zip' --dir private-inputs --skip-existing
+          fi
+          python3 testpanda-diagnostic/prepare_originals.py private-inputs | tee evidence/original-input-verification.txt
+          (cd private-inputs && sha256sum -c SHA256SUMS.txt) | tee evidence/original-file-hashes.txt
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
@@ -173,13 +196,6 @@ jobs:
           "$B/apksigner" sign --ks probe/debug.jks --ks-pass pass:android --out probe.apk probe/aligned.apk
           "$B/apksigner" verify --verbose probe.apk | tee evidence/signature.txt
           "$B/aapt2" dump badging probe.apk | tee evidence/badging.txt
-      - uses: actions/download-artifact@v4
-        if: inputs.input_run_id != '' && inputs.input_artifact != ''
-        with:
-          run-id: ${{ inputs.input_run_id }}
-          name: ${{ inputs.input_artifact }}
-          github-token: ${{ github.token }}
-          path: private-inputs
       - name: Restore AVD and wait for Android system services before APK testing
         shell: bash
         run: |
