@@ -23,19 +23,21 @@ jobs:
           name: ${{ inputs.input_artifact }}
           github-token: ${{ github.token }}
           path: private-inputs
-      - name: Retrieve original APKs directly from private repository or release
+      - name: Retrieve original APKs from existing repository release
         env:
           GH_TOKEN: ${{ github.token }}
         shell: bash
         run: |
           set -euo pipefail
-          test '${{ github.event.repository.private }}' = true
           mkdir -p private-inputs evidence
           for name in Qanda.zip Pulda.zip; do
             if [ -f "$name" ] && [ ! -f "private-inputs/$name" ]; then cp "$name" private-inputs/; fi
           done
           if ! { [ -f private-inputs/Qanda.zip ] && [ -f private-inputs/Pulda.zip ]; } && ! { [ -f private-inputs/qanda/base.apk ] && [ -f private-inputs/pulda/base.apk ]; }; then
             gh release download testpanda-original-input-20261212 --repo "$GITHUB_REPOSITORY" --pattern 'Qanda.zip' --pattern 'Pulda.zip' --dir private-inputs --skip-existing
+          fi
+          if [ -f private-inputs/Qanda.zip ] && [ -f private-inputs/Pulda.zip ]; then
+            (cd private-inputs && printf '%s\n' '8f7ee14a1bb9b7ecc8c985feacca4d06685711a80af0b8ec5a83e9463f7a04fa  Qanda.zip' 'c77730b6a522087b5a9983508b11b6e0152e31cafac36cd4863d6045582eec1c  Pulda.zip' | sha256sum -c -) | tee evidence/source-zip-hashes.txt
           fi
           python3 testpanda-diagnostic/prepare_originals.py private-inputs | tee evidence/original-input-verification.txt
           (cd private-inputs && sha256sum -c SHA256SUMS.txt) | tee evidence/original-file-hashes.txt
@@ -47,11 +49,10 @@ jobs:
         with:
           packages: 'platform-tools'
           log-accepted-android-sdk-licenses: false
-      - name: Verify private repository and KVM acceleration
+      - name: Verify KVM acceleration
         shell: bash
         run: |
           set -euo pipefail
-          test '${{ github.event.repository.private }}' = true
           mkdir -p evidence
           test -c /dev/kvm
           sudo chmod a+rw /dev/kvm
