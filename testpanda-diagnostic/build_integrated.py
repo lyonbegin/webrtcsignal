@@ -34,7 +34,12 @@ def merge(name,archive):
         out=subprocess.check_output([str(BT/'aapt2'),'dump','resources',str(a)],text=True)
         old.update(prepare.resource_ids(out))
     new=prepare.resource_ids(subprocess.check_output([str(BT/'aapt2'),'dump','resources',str(dst)],text=True))
-    assert old==new,(name,len(old),len(new))
+    missing={hex(k):v for k,v in old.items() if k not in new}
+    added={hex(k):v for k,v in new.items() if k not in old}
+    changed={hex(k):[v,new[k]] for k,v in old.items() if k in new and v!=new[k]}
+    (E/(name+'-merged-resource-diff.json')).write_text(json.dumps({'missing':missing,'added':added,'changed':changed},indent=2))
+    assert not added and not changed and all(v=='xml/splits0' for v in missing.values()),(name,missing,added,changed)
+    print('SPLIT_METADATA_REMOVED',name,missing,flush=True)
     before=prepare.payloads(sorted(d.glob('*.apk')));after=prepare.payloads([dst])
     assert all(after.get(k)==v for k,v in before.items()),name
     print(name,'SPLITS_VERIFIED',len(old),len(before),flush=True)
@@ -136,6 +141,17 @@ bridge.write_text(s)
 menu=src/'FloatingSwitchMenu.java';s=menu.read_text()
 s=s.replace('화면 전환','학습 도구').replace('"풀다"','"학습 계획"').replace('"콴다"','"문제 풀이"')
 s=s.replace('0xff242424','0xff142f45').replace('0xff444444','0xff315b73').replace('setTextSize(14)','setTextSize(16)').replace('choices.setOrientation(LinearLayout.VERTICAL)','choices.setOrientation(LinearLayout.HORIZONTAL)')
+s=s.replace('    private static int dp(','''    private static java.lang.ref.WeakReference<Activity> lastQanda=new java.lang.ref.WeakReference<>(null),lastPulda=new java.lang.ref.WeakReference<>(null);
+    private static boolean qanda(Activity a){return a.getClass().getName().startsWith("com.mathpresso.");}
+    private static boolean pulda(Activity a){return a.getClass().getName().startsWith("com.filledu.pulda2.");}
+    private static boolean alive(Activity a){return a!=null&&!a.isFinishing()&&!a.isDestroyed();}
+    private static int dp(''')
+s=s.replace('if (!STORE.equals(activity.getClass().getName())&&!EBOOK.equals(activity.getClass().getName())) return;', 'if (!qanda(activity)&&!pulda(activity)) return; if(qanda(activity))lastQanda=new java.lang.ref.WeakReference<>(activity);else lastPulda=new java.lang.ref.WeakReference<>(activity);')
+s=s.replace('if(cls.equals(a.getClass().getName()))return;', '''boolean host=EBOOK.equals(cls);
+        if((host&&qanda(a))||(!host&&pulda(a)))return;
+        Activity previous=(host?lastQanda:lastPulda).get();
+        if(alive(previous)&&previous.getTaskId()==a.getTaskId())cls=previous.getClass().getName();
+        else cls=host?"com.mathpresso.splash.presentation.SplashActivity":STORE;''')
 menu.write_text(s)
 # Native libraries are retained once in the installed outer APK; use the installed ABI path.
 mf=src/'ModuleFiles.java'
