@@ -127,6 +127,18 @@ jobs:
                       info['invocations'].append(re.search(r'L[^;]+;->.*',ins.get_output())[0])
               return info
           data=[audit('Landroidx/core/app/CoreComponentFactory;','<clinit>'),audit('Lcom/pairip/StartupLauncher;','launch')]
+          # Classify method declarations only.
+          vm=dex.get_class('Lcom/pairip/VMRunner;')
+          methods=[]
+          for m in vm.get_methods():
+              native=bool(m.get_access_flags() & 0x100)
+              if m.get_name() not in ('invoke','<clinit>') and not native:continue
+              entry={'name':m.get_name(),'descriptor':m.get_descriptor(),'native':native,'has_dex_body':bool(m.get_code())}
+              if m.get_code():
+                  entry['incoming_words']=m.get_code().get_ins_size()
+                  entry['registers']=m.get_code().get_registers_size()
+              methods.append(entry)
+          Path('epop-evidence/declarations.json').write_text(json.dumps(methods,indent=2))
           print(data)
           Path('epop-evidence/androguard.json').write_text(json.dumps(data,indent=2))
           PY
