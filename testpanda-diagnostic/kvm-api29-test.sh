@@ -46,19 +46,37 @@ run_original() {
  fi
  adb shell pm path "$pkg" | tee "evidence/$label/installed-paths.txt"
  adb shell dumpsys package "$pkg" | grep -E 'primaryCpuAbi|versionName|versionCode' > "evidence/$label/package.txt" || true
- timeout 120 adb shell am start -W -n "$activity" 2>&1 | tee "evidence/$label/start.txt" || true
- for n in 1 2 3; do
-  sleep 10
+ local resolved
+ resolved=$(adb shell cmd package resolve-activity --brief -a android.intent.action.MAIN -c android.intent.category.LAUNCHER "$pkg" | tr -d '\r' | tail -n 1)
+ echo "$label RESOLVED_LAUNCHER=$resolved" | tee "evidence/$label/launcher.txt"
+ if [[ "$resolved" == "$pkg/"* ]]; then activity="$resolved"; fi
+ adb shell dumpsys activity activities | grep -E "mResumedActivity|topResumedActivity|mFocusedActivity|$pkg" > "evidence/$label/before-launch.txt" || true
+ adb logcat -b all -c || true
+ (timeout 120 adb shell am start -W -a android.intent.action.MAIN -c android.intent.category.LAUNCHER -n "$activity"; echo "AM_START_EXIT=$?") > "evidence/$label/start.txt" 2>&1 &
+ local launch_pid=$!
+ local n=0
+ for delay in 1 2 3 5 10 15 24; do
+  sleep "$delay"; n=$((n+1))
   adb shell dumpsys activity activities | grep -E "mResumedActivity|topResumedActivity|mFocusedActivity|$pkg" > "evidence/$label/activity-$n.txt" || true
   adb shell pidof "$pkg" > "evidence/$label/pid-$n.txt" || true
   echo "$label SAMPLE $n"; grep -E "mResumedActivity|topResumedActivity|mFocusedActivity" "evidence/$label/activity-$n.txt" || true; cat "evidence/$label/pid-$n.txt"
   adb exec-out screencap -p > "evidence/$label/screen-$n.png" || true
  done
- adb logcat -d -v threadtime | grep -E "$pkg|FATAL EXCEPTION|AndroidRuntime|ANR in|Timeout executing service" | grep -E "ActivityManager|ActivityTaskManager|AndroidRuntime|FATAL EXCEPTION|ANR in|libc|DEBUG|Timeout executing service" | sed -E "s/((token|password|authorization|api[_-]?key)[=: ]+)[^ ,;]+/\1[REDACTED]/Ig" > "evidence/$label/logcat.txt" || true
+ wait "$launch_pid" || true
+ cat "evidence/$label/start.txt"
+ adb logcat -b crash -d -v threadtime | sed -E 's/((token|password|authorization|api[_-]?key)[=: ]+)[^ ,;]+/\1[REDACTED]/Ig' > "evidence/$label/crash-buffer.txt" || true
+ adb logcat -b events -d -v threadtime | grep -F "$pkg" > "evidence/$label/activity-events.txt" || true
+ adb logcat -b all -d -v threadtime | grep -E "$pkg|FATAL EXCEPTION|AndroidRuntime|ANR in|Timeout executing service|Fatal signal|SIGILL|SIGSEGV|backtrace:|#[0-9][0-9] pc|ndk_translation|avc: denied" | sed -E 's/((token|password|authorization|api[_-]?key)[=: ]+)[^ ,;]+/\1[REDACTED]/Ig' > "evidence/$label/logcat.txt" || true
+ echo "$label CRASH_BUFFER"; cat "evidence/$label/crash-buffer.txt"
+ echo "$label ACTIVITY_EVENTS"; cat "evidence/$label/activity-events.txt"
  adb shell dumpsys activity lastanr | grep -E "ANR|Reason:|Subject:|$pkg" > "evidence/$label/lastanr.txt" || true
  adb shell dumpsys activity exit-info "$pkg" > "evidence/$label/exit-info.txt" || true
  echo "$label RUNTIME DIAGNOSTICS"; cat "evidence/$label/package.txt" "evidence/$label/lastanr.txt" "evidence/$label/exit-info.txt"; tail -n 100 "evidence/$label/logcat.txt"
- echo "$label INSTALLED_RUNTIME_REVIEW_REQUIRED" | tee "evidence/$label/result.txt"
+ if grep -E "mResumedActivity|topResumedActivity" "evidence/$label/activity-$n.txt" | grep -Fq "$pkg"; then
+  echo "$label INSTALLED_AND_FOREGROUND_AT_FINAL_SAMPLE" | tee "evidence/$label/result.txt"
+ else
+  echo "$label INSTALLED_BUT_NOT_FOREGROUND_AT_FINAL_SAMPLE" | tee "evidence/$label/result.txt"
+ fi
  adb uninstall "$pkg" || true
 }
 Q=private-inputs/qanda; P=private-inputs/pulda
