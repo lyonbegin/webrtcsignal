@@ -1,0 +1,76 @@
+name: Epop Android 11 traced-only startup diagnostics
+on:
+  push:
+    branches: [test/testpanda-api29-arm64-kvm-20261212]
+    paths: ['.github/workflows/epop-trace-only.yml','testpanda-epop-deep/**']
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+jobs:
+  static:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Download verified original Epop splits
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mkdir -p extra-inputs extra-tools epop-evidence
+          gh release download testpanda-extra-input-20261213 --repo "$GITHUB_REPOSITORY" --pattern Epop.zip --dir extra-inputs
+          (cd extra-inputs && printf '%s\n' '008eec0622909f84cdee748f8caa9c1b555f7622d8ffb6c6d2d640d47d1bb1c9  Epop.zip' | sha256sum -c -)
+      - name: Prepare pinned dex compiler
+        run: |
+          curl -fL --retry 3 https://github.com/baksmali/smali/releases/download/3.0.10/baksmali-3.0.10-fat-release.jar -o extra-tools/baksmali.jar
+          curl -fL --retry 3 https://github.com/baksmali/smali/releases/download/3.0.10/smali-3.0.10-fat-release.jar -o extra-tools/smali.jar
+          printf '%s\n' '37ae4a41a8886e15c20b8362fa4250f96bbdb55e1a608199ad8b5dff068b588f  extra-tools/baksmali.jar' '32fa0e88a6c397b3922201adf5f3e534fbaed5a663c71d0c558c3ddce0af844a  extra-tools/smali.jar' | sha256sum -c -
+      - name: Build traced APK splits only
+        run: python3 -u testpanda-epop-deep/build.py
+      - name: Enable KVM
+        run: |
+          test -c /dev/kvm
+          sudo chmod a+rw /dev/kvm
+      - name: Resolve SDK path
+        id: sdk
+        run: echo "dir=$ANDROID_HOME" >> "$GITHUB_OUTPUT"
+      - name: Reuse Android 11 system image
+        uses: actions/cache@v4
+        with:
+          path: ${{ steps.sdk.outputs.dir }}/system-images/android-30/google_apis/x86_64
+          key: epop-api30-google-apis-x86_64-v1
+      - name: Reuse Android 11 AVD
+        uses: actions/cache@v4
+        id: avd
+        with:
+          path: |
+            ~/.android/avd/epop_api30.avd
+            ~/.android/avd/epop_api30.ini
+          key: epop-api30-avd-clean-v1
+      - name: Install only the newly traced Epop variant
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 30
+          target: google_apis
+          arch: x86_64
+          profile: pixel_6
+          cores: 4
+          ram-size: 4096M
+          disable-animations: true
+          emulator-boot-timeout: 480
+          avd-name: epop_api30
+          force-avd-creation: false
+          emulator-options: -no-window -gpu swiftshader_indirect ${{ steps.avd.outputs.cache-hit == 'true' && '-snapshot epop_api30_clean' || '-no-snapshot-load' }} -no-snapshot-save -noaudio -no-boot-anim
+          script: python3 -u testpanda-epop-deep/test.py
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: epop-api30-traced-only-evidence
+          path: epop-evidence/
+      - name: Clean up temporary APK data
+        if: always()
+        run: rm -rf epop-work extra-inputs
