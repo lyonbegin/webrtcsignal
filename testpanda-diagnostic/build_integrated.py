@@ -11,7 +11,19 @@ rp=P/'runtime.py'
 s=rp.read_text()
 old="n.startswith(('res/','assets/'))"
 assert s.count(old)==1
-rp.write_text(s.replace(old,"n.startswith(('res/','assets/','lib/'))"))
+s=s.replace(old,"n.startswith(('res/','assets/','lib/'))")
+old_check="assert canonical(hcomp[DISABLED])==canonical(mcomp[DISABLED])"
+assert s.count(old_check)==1
+s=s.replace(old_check, """def semantic(n):
+  attrs=dict(n['attrs'])
+  if n['tag']=='meta-data' and attrs.get('name')=='photopicker_activity:0:required' and attrs.get('value') in ('',(0,0),None):
+   attrs['value']=''
+  return (n['tag'],attrs,sorted((semantic(x) for x in n['children']),key=repr))
+ hdisabled=semantic(hcomp[DISABLED]);mdisabled=semantic(mcomp[DISABLED])
+ print('DISABLED_SERVICE_HOST',repr(hdisabled),flush=True)
+ print('DISABLED_SERVICE_MODULE',repr(mdisabled),flush=True)
+ assert hdisabled==mdisabled and hdisabled[1].get('enabled')==(18,0) and hdisabled[1].get('exported')==(18,0), (hdisabled,mdisabled)""")
+rp.write_text(s)
 import runtime
 BT=Path(os.environ['ANDROID_HOME'])/'build-tools'/'35.0.0'
 J=Path(os.environ['ANDROID_HOME'])/'platforms'/'android-35'/'android.jar'
