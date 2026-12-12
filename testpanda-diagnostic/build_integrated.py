@@ -152,7 +152,7 @@ s=s.replace('Log.i(TAG,"EBOOK_ATTACH_RETURN");','Log.i("TP_STARTUP","HOST_ONCREA
 bridge.write_text(s)
 menu=src/'FloatingSwitchMenu.java';s=menu.read_text()
 s=s.replace('화면 전환','학습 도구').replace('"풀다"','"학습 계획"').replace('"콴다"','"문제 풀이"')
-s=s.replace('0xff242424','0xff142f45').replace('0xff444444','0xff315b73').replace('setTextSize(14)','setTextSize(16)').replace('choices.setOrientation(LinearLayout.VERTICAL)','choices.setOrientation(LinearLayout.HORIZONTAL)')
+s=s.replace('0xff242424','0xff142f45').replace('0xff444444','0xff315b73').replace('setTextSize(14)','setTextSize(16)')
 s=s.replace('    private static int dp(','''    private static java.lang.ref.WeakReference<Activity> lastQanda=new java.lang.ref.WeakReference<>(null),lastPulda=new java.lang.ref.WeakReference<>(null);
     private static boolean qanda(Activity a){return a.getClass().getName().startsWith("com.mathpresso.");}
     private static boolean pulda(Activity a){return a.getClass().getName().startsWith("com.filledu.pulda2.");}
