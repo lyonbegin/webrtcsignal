@@ -16,7 +16,7 @@ public abstract class StudyToolsActivity extends Activity {
     static final int INK=0xff193441, BG=0xffe9f1f0, ACCENT=0xff165c66;
     LinearLayout content;
     TextView result;
-    int dp(int n){return Math.round(n*getResources().getDisplayMetrics().density);}
+    int dp(int n){return java.lang.Math.round(n*getResources().getDisplayMetrics().density);}
     abstract String heading();
     abstract String subtitle();
     abstract void createTool();
