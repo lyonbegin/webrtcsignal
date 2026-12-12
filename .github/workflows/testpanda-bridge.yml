@@ -1,0 +1,80 @@
+name: TestPanda single APK module bridge
+on:
+  push:
+    branches: [test/testpanda-api29-arm64-kvm-20261212]
+    paths: ['.github/workflows/testpanda-bridge.yml','testpanda-bridge/**']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Assemble single APK and isolated guest DEX
+        run: |
+          set -euo pipefail
+          mkdir -p work/{host,guest,hostdex,guestdex,gen,assets/modules} output evidence
+          sdk="$ANDROID_HOME/platforms/android-35/android.jar"
+          bt="$ANDROID_HOME/build-tools/35.0.0"
+          test -f "$sdk" || sdkmanager 'platforms;android-35'
+          test -x "$bt/d8" || sdkmanager 'build-tools;35.0.0'
+          "$bt/aapt2" compile --dir testpanda-bridge/res -o work/res.zip
+          "$bt/aapt2" link -I "$sdk" --manifest testpanda-bridge/AndroidManifest.xml --java work/gen -o work/base.apk work/res.zip
+          javac --release 8 -cp "$sdk" -d work/host testpanda-bridge/host/*.java $(find work/gen -name '*.java')
+          jar cf work/host.jar -C work/host .
+          javac --release 8 -cp "$sdk:work/host.jar" -d work/guest testpanda-bridge/guest/*.java
+          jar cf work/guest.jar -C work/guest .
+          "$bt/d8" --lib "$sdk" --min-api 29 --output work/hostdex work/host.jar
+          "$bt/d8" --lib "$sdk" --classpath work/host.jar --min-api 29 --output work/guestdex work/guest.jar
+          cp work/guestdex/classes.dex work/assets/modules/practice.dex
+          cp work/hostdex/classes.dex work/classes.dex
+          (cd work && zip -q base.apk classes.dex assets/modules/practice.dex)
+          "$bt/zipalign" -f 4 work/base.apk work/aligned.apk
+          keytool -genkeypair -keystore work/debug.jks -storepass android -keypass android -alias debug -dname CN=TestPanda -keyalg RSA -keysize 2048 -validity 3650
+          "$bt/apksigner" sign --ks work/debug.jks --ks-pass pass:android --key-pass pass:android --out output/TestPanda_Bridge.apk work/aligned.apk
+          "$bt/apksigner" verify --verbose output/TestPanda_Bridge.apk | tee evidence/signature.txt
+          unzip -l output/TestPanda_Bridge.apk | tee evidence/packaging.txt
+          "$bt/aapt2" dump resources output/TestPanda_Bridge.apk | tee evidence/resources.txt
+          test "$(unzip -Z1 output/TestPanda_Bridge.apk | grep -c '^resources.arsc$')" -eq 1
+      - name: Reuse previously downloaded API36 system image
+        run: |
+          test -c /dev/kvm
+          sudo chmod a+rw /dev/kvm
+          p="$ANDROID_HOME/system-images/android-36/google_apis/x86_64"
+          if [ -e "$p" ]; then sudo chown -R "$(id -u):$(id -g)" "$p"; fi
+      - name: Resolve SDK path
+        id: sdk-path
+        run: echo "dir=$ANDROID_HOME" >> "$GITHUB_OUTPUT"
+      - uses: actions/cache/restore@v4
+        with:
+          path: ${{ steps.sdk-path.outputs.dir }}/system-images/android-36/google_apis/x86_64
+          key: tp-api36-google-apis-x86_64-ubuntu24-v1
+      - name: Verify a single package and lifecycle on the established emulator
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 36
+          target: google_apis
+          arch: x86_64
+          profile: pixel_6
+          cores: 4
+          ram-size: 4096M
+          disable-animations: true
+          emulator-boot-timeout: 480
+          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim
+          script: python -u testpanda-bridge/device.py
+      - uses: actions/upload-artifact@v4
+        if: success()
+        with:
+          name: testpanda-single-apk-bridge
+          path: output/TestPanda_Bridge.apk
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: testpanda-single-apk-bridge-evidence
+          path: evidence/
