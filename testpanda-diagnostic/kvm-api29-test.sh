@@ -42,18 +42,23 @@ run_original() {
   timeout 30 adb shell pm path "$pkg" > "evidence/$label/late-path.txt" || true
  fi
  if ! adb shell pm path "$pkg" | grep -q '^package:'; then
-  echo INSTALL_NOT_VERIFIED > "evidence/$label/result.txt"; return 0
+  echo "$label INSTALL_NOT_VERIFIED" | tee "evidence/$label/result.txt"; return 0
  fi
+ adb shell pm path "$pkg" | tee "evidence/$label/installed-paths.txt"
  adb shell dumpsys package "$pkg" | grep -E 'primaryCpuAbi|versionName|versionCode' > "evidence/$label/package.txt" || true
- timeout 120 adb shell am start -W -n "$activity" > "evidence/$label/start.txt" 2>&1 || true
+ timeout 120 adb shell am start -W -n "$activity" 2>&1 | tee "evidence/$label/start.txt" || true
  for n in 1 2 3; do
   sleep 10
-  adb shell dumpsys activity activities > "evidence/$label/activity-$n.txt" || true
+  adb shell dumpsys activity activities | grep -E "mResumedActivity|topResumedActivity|mFocusedActivity|$pkg" > "evidence/$label/activity-$n.txt" || true
+  adb shell pidof "$pkg" > "evidence/$label/pid-$n.txt" || true
+  echo "$label SAMPLE $n"; grep -E "mResumedActivity|topResumedActivity|mFocusedActivity" "evidence/$label/activity-$n.txt" || true; cat "evidence/$label/pid-$n.txt"
   adb exec-out screencap -p > "evidence/$label/screen-$n.png" || true
  done
- adb logcat -d -v threadtime > "evidence/$label/logcat.txt" || true
- adb shell dumpsys activity lastanr > "evidence/$label/lastanr.txt" || true
- echo INSTALLED_RUNTIME_REVIEW_REQUIRED > "evidence/$label/result.txt"
+ adb logcat -d -v threadtime | grep -E "$pkg|FATAL EXCEPTION|AndroidRuntime|ANR in|Timeout executing service" | grep -E "ActivityManager|ActivityTaskManager|AndroidRuntime|FATAL EXCEPTION|ANR in|libc|DEBUG|Timeout executing service" | sed -E "s/((token|password|authorization|api[_-]?key)[=: ]+)[^ ,;]+/\1[REDACTED]/Ig" > "evidence/$label/logcat.txt" || true
+ adb shell dumpsys activity lastanr | grep -E "ANR|Reason:|Subject:|$pkg" > "evidence/$label/lastanr.txt" || true
+ adb shell dumpsys activity exit-info "$pkg" > "evidence/$label/exit-info.txt" || true
+ echo "$label RUNTIME DIAGNOSTICS"; cat "evidence/$label/package.txt" "evidence/$label/lastanr.txt" "evidence/$label/exit-info.txt"; tail -n 100 "evidence/$label/logcat.txt"
+ echo "$label INSTALLED_RUNTIME_REVIEW_REQUIRED" | tee "evidence/$label/result.txt"
  adb uninstall "$pkg" || true
 }
 Q=private-inputs/qanda; P=private-inputs/pulda
