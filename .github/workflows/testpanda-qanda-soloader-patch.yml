@@ -13,7 +13,17 @@ jobs:
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
+      - name: Restore installed test AVD and its matching build
+        id: avd-cache
+        uses: actions/cache/restore@v4
+        with:
+          path: |
+            ~/.android/avd/test.avd
+            ~/.android/avd/test.ini
+            patched-inputs/qanda
+          key: tp-installed-api36-qanda-v1-${{ hashFiles('testpanda-diagnostic/patch_qanda_soloader.py', 'testpanda-diagnostic/build_qanda_soloader.py') }}-8f7ee14a
       - name: Retrieve and verify unchanged Qanda input
+        if: steps.avd-cache.outputs.cache-hit != 'true'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
@@ -27,6 +37,7 @@ jobs:
           distribution: temurin
           java-version: '17'
       - name: Add ARM64 search paths only and rebuild DEX
+        if: steps.avd-cache.outputs.cache-hit != 'true'
         run: |
           set -euo pipefail
           curl -fL --retry 3 https://github.com/baksmali/smali/releases/download/3.0.10/baksmali-3.0.10-fat-release.jar -o work/baksmali.jar
@@ -37,6 +48,7 @@ jobs:
           java -Xmx3g -jar work/smali.jar assemble --api 29 -j 4 -o work/classes2-patched.dex work/smali
           python3 testpanda-diagnostic/build_qanda_soloader.py repack | tee evidence/payload-diff.txt
       - name: Align and consistently sign three diagnostic splits
+        if: steps.avd-cache.outputs.cache-hit != 'true'
         run: |
           set -euo pipefail
           bt="$ANDROID_HOME/build-tools/35.0.0"
@@ -50,11 +62,47 @@ jobs:
             "$bt/apksigner" verify --verbose --print-certs "patched-inputs/qanda/$n" | tee "evidence/$n.signature.txt"
             "$bt/zipalign" -c -P 16 4 "patched-inputs/qanda/$n"
           done
+      - name: Prepare no-reinstall test harness
+        run: |
+          mkdir -p work evidence
           python3 - <<'PY'
           from pathlib import Path
           src=Path('testpanda-diagnostic/kyobo-parity-originals.py').read_text()
           src='\n'.join(l for l in src.splitlines() if not l.startswith("original('PULDA'"))+'\n'
           src=src.replace('private-inputs/{folder}', 'patched-inputs/{folder}').replace("'SoLoader','ndk_translation'", "'TP_SOLOADER','SoLoader','ndk_translation'")
+          src=src.replace('    adb(\'uninstall\',pkg);adb(\'logcat\',\'-b\',\'all\',\'-c\')','    adb(\'logcat\',\'-b\',\'all\',\'-c\')')
+          start=src.index("    rc,stdout,stderr=adb('install-multiple'")
+          end=src.index("    paths=out('shell','pm','path',pkg)",start)
+          src=src[:start]+"""    import hashlib
+              marker='/data/local/tmp/testpanda-installed-'+pkg
+              files=[pathlib.Path(f'patched-inputs/{folder}/{n}') for n in names]
+              key=hashlib.sha256(b''.join(hashlib.sha256(f.read_bytes()).digest() for f in files)).hexdigest()
+              present=out('shell','pm','path',pkg)
+              cached=out('shell','cat',marker).strip()==key and 'package:' in present
+              if cached:
+                  print(label,'REUSED_INSTALLED_APK',flush=True)
+                  (d/'install.txt').write_text('REUSED_INSTALLED_APK')
+              else:
+                  if 'package:' in present: adb('uninstall',pkg)
+                  rc,stdout,stderr=adb('install-multiple','--no-incremental',*[str(f) for f in files],timeout=180)
+                  print(label,'INSTALL',rc,stdout.decode(),stderr.decode(),flush=True)
+                  (d/'install.txt').write_bytes(stdout+stderr)
+                  if rc or b'Success' not in stdout: raise RuntimeError('Installation failed')
+                  rc,_,_=adb('shell',f'echo {key} > {marker}')
+                  if rc: raise RuntimeError('Cannot save install marker')
+              rc,output,err=adb('emu','avd','snapshot','list',timeout=30)
+              if not cached or b'testpanda_reuse' not in output:
+                  rc,output,err=adb('emu','avd','snapshot','save','testpanda_reuse',timeout=180)
+                  (p/'snapshot-save.txt').write_bytes(output+err)
+                  if rc or b'KO' in output: raise RuntimeError('Snapshot save failed')
+              else:
+                  (p/'snapshot-save.txt').write_text('REUSED_EXISTING_SNAPSHOT')
+              rc,output,err=adb('emu','avd','snapshot','list',timeout=30)
+              (p/'snapshot-list.txt').write_bytes(output+err)
+              if rc or b'testpanda_reuse' not in output: raise RuntimeError('Snapshot missing')
+          """.replace('\n          ','\n')+src[end:]
+          src=src.replace("    adb('uninstall',pkg)\nprint('API'","print('API'")
+          compile(src,'generated-test','exec')
           Path('work/test_qanda.py').write_text(src)
           PY
       - name: Reuse previously downloaded API36 system image
@@ -82,8 +130,26 @@ jobs:
           ram-size: 4096M
           disable-animations: true
           emulator-boot-timeout: 480
-          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim
+          avd-name: test
+          force-avd-creation: false
+          emulator-options: -no-window -gpu swiftshader_indirect -snapshot testpanda_reuse -no-snapshot-save -noaudio -no-boot-anim
           script: python -u work/test_qanda.py
+      - name: Verify reusable installed snapshot files
+        if: steps.avd-cache.outputs.cache-hit != 'true'
+        run: |
+          grep -q testpanda_reuse evidence/snapshot-list.txt
+          test -d "$HOME/.android/avd/test.avd"
+          test -s patched-inputs/qanda/base.apk
+          find "$HOME/.android/avd/test.avd" -maxdepth 2 -type f > evidence/avd-files.txt
+          find "$HOME/.android/avd/test.avd" -name '*.lock' -type f -delete
+      - uses: actions/cache/save@v4
+        if: success() && steps.avd-cache.outputs.cache-hit != 'true'
+        with:
+          path: |
+            ~/.android/avd/test.avd
+            ~/.android/avd/test.ini
+            patched-inputs/qanda
+          key: ${{ steps.avd-cache.outputs.cache-primary-key }}
       - uses: actions/upload-artifact@v4
         if: always()
         with:
