@@ -1,0 +1,28 @@
+name: TestPanda private original download smoke
+on:
+  push:
+    branches: [test/testpanda-api29-arm64-kvm-20261212]
+    paths: ['.github/workflows/testpanda-private-input-smoke.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  verify-input:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - name: Fetch and verify original ZIPs from private release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          test '${{ github.event.repository.private }}' = true
+          mkdir -p private-inputs
+          gh release download testpanda-original-input-20261212 --repo "$GITHUB_REPOSITORY" --pattern 'Pulda.zip' --pattern 'Qanda.zip' --dir private-inputs
+          (cd private-inputs && printf '%s\n' 'c77730b6a522087b5a9983508b11b6e0152e31cafac36cd4863d6045582eec1c  Pulda.zip' '8f7ee14a1bb9b7ecc8c985feacca4d06685711a80af0b8ec5a83e9463f7a04fa  Qanda.zip' | sha256sum -c -)
+          python3 testpanda-diagnostic/prepare_originals.py private-inputs
+          echo ORIGINAL_DOWNLOAD_PASS
+      - name: Remove private inputs
+        if: always()
+        run: rm -rf private-inputs
