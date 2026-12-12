@@ -1,0 +1,10 @@
+<resources>
+<string name="host_title">수학 작업실</string>
+<string name="host_description">직접 입력한 수식의 결과를 확인하세요.</string>
+<string name="tp_guest_title">연습 노트</string>
+<string name="tp_guest_description">연습 문제를 풀고 답을 확인하세요.</string>
+<string name="switch_host">작업실 전환</string>
+<string name="switch_guest">연습 노트 전환</string>
+<color name="host_accent">#145C68</color>
+<color name="tp_guest_accent">#514B91</color>
+</resources>
