@@ -56,7 +56,8 @@ jobs:
         timeout-minutes: 12
         run: |
           set -eu
-          sdkmanager --install emulator platform-tools --channel=0 >/dev/null
+          export PATH="$ANDROID_HOME/platform-tools:$ANDROID_HOME/cmdline-tools/latest/bin:$ANDROID_HOME/emulator:$PATH"
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install emulator platform-tools --channel=0 >/dev/null
           export ANDROID_SERIAL=emulator-5554
           adb start-server
           "$ANDROID_HOME/emulator/emulator" -port 5554 -avd epop_api30 -no-window -gpu swiftshader_indirect -snapshot epop_api30_clean -no-snapshot-save -noaudio -no-boot-anim >epop-evidence/boot.log 2>&1 &
