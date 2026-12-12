@@ -1,0 +1,141 @@
+name: Test three additional original apps on saved KVM AVD
+on:
+  push:
+    branches: [test/testpanda-api29-arm64-kvm-20261212]
+    paths: ['.github/workflows/testpanda-extra-originals.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  originals:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - name: Download and validate three uploaded split archives
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          mkdir -p extra-inputs extra-evidence
+          gh release download testpanda-extra-input-20261213 --repo "$GITHUB_REPOSITORY" --pattern '*.zip' --dir extra-inputs
+          cd extra-inputs
+          printf '%s\n' '008eec0622909f84cdee748f8caa9c1b555f7622d8ffb6c6d2d640d47d1bb1c9  Epop.zip' 'c184c44d40398f402f8ac995398afec248eb990722a7e131668fb10c8f6c0796  GeoGebra_Math_Solver.zip' '0b6d57b7bfee8a1c9734acb8a91e254e7d8a5249212d1d9a7fa5c60da1b58101  Geometry_Solver_Trigonometry.zip' | sha256sum -c - | tee ../extra-evidence/sha256.txt
+          python3 - <<'PY'
+          import pathlib,zipfile,hashlib,json
+          result={}
+          for zpath in sorted(pathlib.Path('.').glob('*.zip')):
+              out=pathlib.Path(zpath.stem);out.mkdir(exist_ok=True)
+              with zipfile.ZipFile(zpath) as z:
+                  entries=[x for x in z.infolist() if x.filename.lower().endswith('.apk') and not x.is_dir()]
+                  assert entries
+                  assert len({pathlib.PurePosixPath(x.filename).name for x in entries})==len(entries)
+                  result[zpath.stem]=[]
+                  for x in entries:
+                      name=pathlib.PurePosixPath(x.filename).name
+                      dest=out/name
+                      with z.open(x) as src,dest.open('wb') as target:
+                          import shutil
+                          shutil.copyfileobj(src,target)
+                      result[zpath.stem].append({'file':name,'size':dest.stat().st_size,'sha256':hashlib.sha256(dest.read_bytes()).hexdigest()})
+              assert (out/'base.apk').exists(),zpath
+          pathlib.Path('../extra-evidence/split-inventory.json').write_text(json.dumps(result,indent=2))
+          print(json.dumps(result,indent=2))
+          PY
+      - name: Restore verified installed AVD
+        uses: actions/cache/restore@v4
+        id: avd
+        with:
+          path: |
+            ~/.android/avd/test.avd
+            ~/.android/avd/test.ini
+            patched-inputs/qanda
+          key: tp-installed-api36-qanda-v1-64fbccab0b8a1405ac4fe285c075bf951dfedfd8ed1d58583b8eb8b3d0d84917-8f7ee14a
+      - name: Require existing AVD
+        run: |
+          test "${{ steps.avd.outputs.cache-hit }}" = true
+          test -d "$HOME/.android/avd/test.avd"
+          test -c /dev/kvm
+          sudo chmod a+rw /dev/kvm
+      - name: Resolve SDK path
+        id: sdk
+        run: echo "dir=$ANDROID_HOME" >> "$GITHUB_OUTPUT"
+      - name: Restore existing system image
+        uses: actions/cache/restore@v4
+        id: sdk-cache
+        with:
+          path: ${{ steps.sdk.outputs.dir }}/system-images/android-36/google_apis/x86_64
+          key: tp-api36-google-apis-x86_64-ubuntu24-v1
+      - name: Require cached SDK
+        run: test "${{ steps.sdk-cache.outputs.cache-hit }}" = true
+      - name: Create original installation and launch test
+        run: |
+          cat > extra-test.py <<'PY'
+          import pathlib,subprocess,time,json,re
+          E=pathlib.Path('extra-evidence');D=pathlib.Path('extra-inputs')
+          apps={'GeoGebra_Math_Solver':'org.geogebra.math.solver','Geometry_Solver_Trigonometry':'net.cleanapps.geometry','Epop':'kr.epopsoft.word'}
+          def adb(*args,timeout=90):
+              r=subprocess.run(['adb',*map(str,args)],capture_output=True,timeout=timeout)
+              return r.returncode,(r.stdout+r.stderr).decode(errors='replace')
+          results={}
+          print('DEVICE',adb('shell','getprop','ro.product.cpu.abilist'),flush=True)
+          print('SNAPSHOT',adb('emu','avd','snapshot','list'),flush=True)
+          for name,pkg in apps.items():
+              row={'package':pkg};results[name]=row
+              try:
+                  files=sorted((D/name).glob('*.apk'),key=lambda p:(p.name!='base.apk',p.name))
+                  aapt=pathlib.Path(__import__('os').environ['ANDROID_HOME'])/'build-tools'/'35.0.0'/'aapt2'
+                  badging=subprocess.check_output([str(aapt),'dump','badging',str(files[0])],text=True,stderr=subprocess.STDOUT)
+                  (E/(name+'-badging.txt')).write_text(badging)
+                  assert re.search(r"package: name='"+re.escape(pkg)+r"'",badging)
+                  code,out=adb('install-multiple','--no-streaming','-r',*files,timeout=180)
+                  (E/(name+'-install.txt')).write_text(out)
+                  row.update(install=code==0 and 'Success' in out,splits=len(files),install_output=out.strip())
+                  print('ORIGINAL_INSTALL',name,code,out,flush=True)
+                  if not row['install']:continue
+                  _,resolve=adb('shell','cmd','package','resolve-activity','--brief','-a','android.intent.action.MAIN','-c','android.intent.category.LAUNCHER',pkg)
+                  component=next((s.strip() for s in resolve.splitlines() if s.strip().startswith(pkg+'/')),None)
+                  row['component']=component
+                  if not component:continue
+                  adb('logcat','-b','all','-c')
+                  code,launch=adb('shell','am','start','-W','-n',component,timeout=90)
+                  (E/(name+'-launch.txt')).write_text(launch)
+                  time.sleep(10)
+                  _,state=adb('shell','dumpsys','activity','activities')
+                  (E/(name+'-activity.txt')).write_text(state)
+                  top=next((s.strip() for s in state.splitlines() if 'topResumedActivity=' in s or 'mResumedActivity:' in s),'')
+                  _,pid=adb('shell','pidof',pkg)
+                  row.update(launch=code==0 and 'Status: ok' in launch and pkg+'/' in top and bool(pid.strip()),top=top,pid=pid.strip())
+                  print('ORIGINAL_LAUNCH',name,row,flush=True)
+                  shot=subprocess.run(['adb','exec-out','screencap','-p'],capture_output=True,timeout=20).stdout
+                  if shot.startswith(b'\x89PNG'):(E/(name+'.png')).write_bytes(shot)
+                  _,crash=adb('logcat','-d','-b','crash');(E/(name+'-crash.txt')).write_text(crash)
+                  adb('shell','input','keyevent','KEYCODE_HOME')
+              except Exception as e:row['error']=str(e);print('ORIGINAL_ERROR',name,e,flush=True)
+          (E/'results.json').write_text(json.dumps(results,indent=2))
+          print('EXTRA_ORIGINAL_RESULTS',json.dumps(results),flush=True)
+          if not all(r.get('install') and r.get('launch') for r in results.values()):raise SystemExit(1)
+          PY
+      - name: Install all original splits and launch on restored AVD
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 36
+          target: google_apis
+          arch: x86_64
+          profile: pixel_6
+          cores: 4
+          ram-size: 4096M
+          disable-animations: true
+          emulator-boot-timeout: 480
+          avd-name: test
+          force-avd-creation: false
+          emulator-options: -no-window -gpu swiftshader_indirect -snapshot testpanda_reuse -no-snapshot-save -noaudio -no-boot-anim
+          script: python3 -u extra-test.py
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: extra-originals-test-evidence
+          path: extra-evidence/
+      - name: Remove temporary inputs
+        if: always()
+        run: rm -rf extra-inputs
