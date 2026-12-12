@@ -1,0 +1,93 @@
+name: Five study tools on verified two-app baseline
+on:
+  push:
+    branches: [test/testpanda-api29-arm64-kvm-20261212]
+    paths: ['.github/workflows/testpanda-five-study-tools.yml','testpanda-five/**']
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+jobs:
+  integrated:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - name: Checkout existing Kyobo-method integration source
+        uses: actions/checkout@v4
+        with:
+          repository: lyonbegin/next-book-inventory
+          ref: ae4639ce26ca3077639033549b45a902cef20cf3
+          path: integration-source
+      - name: Restore verified installed AVD
+        uses: actions/cache/restore@v4
+        id: avd
+        with:
+          path: |
+            ~/.android/avd/test.avd
+            ~/.android/avd/test.ini
+            patched-inputs/qanda
+          key: tp-installed-api36-qanda-v1-64fbccab0b8a1405ac4fe285c075bf951dfedfd8ed1d58583b8eb8b3d0d84917-8f7ee14a
+      - name: Require existing AVD (no cold rebuild)
+        run: |
+          test "${{ steps.avd.outputs.cache-hit }}" = true
+          test -d "$HOME/.android/avd/test.avd"
+          test -c /dev/kvm
+          sudo chmod a+rw /dev/kvm
+          mkdir -p evidence
+          find "$HOME/.android/avd/test.avd" -maxdepth 2 -type f > evidence/restored-avd-files.txt
+      - name: Resolve SDK path
+        id: sdk
+        run: echo "dir=$ANDROID_HOME" >> "$GITHUB_OUTPUT"
+      - name: Restore existing system image
+        uses: actions/cache/restore@v4
+        id: sdk-cache
+        with:
+          path: ${{ steps.sdk.outputs.dir }}/system-images/android-36/google_apis/x86_64
+          key: tp-api36-google-apis-x86_64-ubuntu24-v1
+      - name: Require cached SDK system image
+        run: test "${{ steps.sdk-cache.outputs.cache-hit }}" = true
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Fetch successful two-app baseline artifact
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mkdir -p verified-baseline five-tools five-evidence
+          gh run download 48987232714 --repo "$GITHUB_REPOSITORY" --name verified-integrated-apk --dir verified-baseline
+          sha256sum verified-baseline/*.apk > five-evidence/baseline-sha256.txt
+          curl -fL --retry 3 https://github.com/baksmali/smali/releases/download/3.0.10/baksmali-3.0.10-fat-release.jar -o five-tools/baksmali.jar
+          curl -fL --retry 3 https://github.com/baksmali/smali/releases/download/3.0.10/smali-3.0.10-fat-release.jar -o five-tools/smali.jar
+          printf '%s\n' '37ae4a41a8886e15c20b8362fa4250f96bbdb55e1a608199ad8b5dff068b588f  five-tools/baksmali.jar' '32fa0e88a6c397b3922201adf5f3e534fbaed5a663c71d0c558c3ddce0af844a  five-tools/smali.jar' | sha256sum -c -
+      - name: Build independent study tools into verified baseline
+        run: python3 -u testpanda-five/build.py
+      - name: Install and switch five activities on restored KVM AVD
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 36
+          target: google_apis
+          arch: x86_64
+          profile: pixel_6
+          cores: 4
+          ram-size: 4096M
+          disable-animations: true
+          emulator-boot-timeout: 480
+          avd-name: test
+          force-avd-creation: false
+          emulator-options: -no-window -gpu swiftshader_indirect -snapshot testpanda_reuse -no-snapshot-save -noaudio -no-boot-anim
+          script: python3 -u testpanda-five/test.py
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: five-study-tools-evidence
+          path: five-evidence/
+      - uses: actions/upload-artifact@v4
+        if: success()
+        with:
+          name: verified-five-study-tools-apk
+          path: five-work/TestPanda_Five_Study_Tools.apk
+      - name: Remove test inputs
+        if: always()
+        run: rm -rf verified-baseline five-work
