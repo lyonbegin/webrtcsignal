@@ -1,0 +1,191 @@
+name: Probe separate native runtime namespaces on existing AVD
+on:
+  push:
+    branches: [test/testpanda-api29-arm64-kvm-20261212]
+    paths: ['.github/workflows/testpanda-native-isolation.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  probe:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Restore verified installed AVD
+        uses: actions/cache/restore@v4
+        id: avd
+        with:
+          path: |
+            ~/.android/avd/test.avd
+            ~/.android/avd/test.ini
+            patched-inputs/qanda
+          key: tp-installed-api36-qanda-v1-64fbccab0b8a1405ac4fe285c075bf951dfedfd8ed1d58583b8eb8b3d0d84917-8f7ee14a
+      - name: Require existing AVD
+        run: |
+          test "${{ steps.avd.outputs.cache-hit }}" = true
+          test -d "$HOME/.android/avd/test.avd"
+          test -c /dev/kvm
+          sudo chmod a+rw /dev/kvm
+      - name: Resolve SDK path
+        id: sdk
+        run: echo "dir=$ANDROID_HOME" >> "$GITHUB_OUTPUT"
+      - name: Restore existing system image
+        uses: actions/cache/restore@v4
+        id: sdk-cache
+        with:
+          path: ${{ steps.sdk.outputs.dir }}/system-images/android-36/google_apis/x86_64
+          key: tp-api36-google-apis-x86_64-ubuntu24-v1
+      - name: Require cached system image
+        run: test "${{ steps.sdk-cache.outputs.cache-hit }}" = true
+      - name: Retrieve original inputs and collect hashes
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          mkdir -p native-inputs native-evidence probe/src/kr/testpanda/probe probe/helper/kr/testpanda/probe probe/classes probe/helper-classes probe/dex probe/helper-dex probe/assets
+          gh release download testpanda-extra-input-20261213 --repo "$GITHUB_REPOSITORY" --pattern GeoGebra_Math_Solver.zip --pattern Geometry_Solver_Trigonometry.zip --pattern Epop.zip --dir native-inputs
+          (cd native-inputs && printf '%s\n' '008eec0622909f84cdee748f8caa9c1b555f7622d8ffb6c6d2d640d47d1bb1c9  Epop.zip' 'c184c44d40398f402f8ac995398afec248eb990722a7e131668fb10c8f6c0796  GeoGebra_Math_Solver.zip' '0b6d57b7bfee8a1c9734acb8a91e254e7d8a5249212d1d9a7fa5c60da1b58101  Geometry_Solver_Trigonometry.zip' | sha256sum -c -)
+          python3 - <<'PY'
+          import pathlib,zipfile,hashlib,json,shutil
+          P=pathlib.Path('probe/assets');summary={}
+          for owner,archive in [('math','GeoGebra_Math_Solver.zip'),('geometry','Geometry_Solver_Trigonometry.zip'),('vocab','Epop.zip')]:
+              with zipfile.ZipFile(pathlib.Path('native-inputs')/archive) as z:
+                  for name in ('base.apk','split_config.arm64_v8a.apk'):
+                      ent=next(e for e in z.infolist() if pathlib.PurePosixPath(e.filename).name==name)
+                      path=P/(owner+'-'+name)
+                      with z.open(ent) as a,path.open('wb') as b:shutil.copyfileobj(a,b)
+              with zipfile.ZipFile(P/(owner+'-split_config.arm64_v8a.apk')) as z:
+                  summary[owner]={n:hashlib.sha256(z.read(n)).hexdigest() for n in z.namelist() if n.startswith('lib/') and n.endswith('.so')}
+          pathlib.Path('native-evidence/native-hashes.json').write_text(json.dumps(summary,indent=2))
+          print('NATIVE_LIBS',json.dumps(summary),flush=True)
+          PY
+      - name: Compile original diagnostic app and isolated classloader helper
+        run: |
+          set -euo pipefail
+          J="$ANDROID_HOME/platforms/android-35/android.jar"
+          B="$ANDROID_HOME/build-tools/35.0.0"
+          cat > probe/AndroidManifest.xml <<'XML'
+          <manifest xmlns:android="http://schemas.android.com/apk/res/android" package="kr.testpanda.probe">
+            <uses-sdk android:minSdkVersion="29" android:targetSdkVersion="35"/>
+            <application android:label="Isolated native runtime test" android:extractNativeLibs="true" android:theme="@android:style/Theme.Material.Light.NoActionBar">
+              <activity android:name=".MathActivity" android:process=":math" android:exported="true"/>
+              <activity android:name=".GeometryActivity" android:process=":geometry" android:exported="true"/>
+              <activity android:name=".VocabActivity" android:process=":vocab" android:exported="true"/>
+            </application>
+          </manifest>
+          XML
+          cat > probe/helper/kr/testpanda/probe/NativeHelper.java <<'JAVA'
+          package kr.testpanda.probe;
+          public final class NativeHelper {
+            public static String tryLoad(String name){
+              try{System.loadLibrary(name);return "PASS";}catch(Throwable e){return "FAIL "+e;}
+            }
+          }
+          JAVA
+          cat > probe/src/kr/testpanda/probe/ProbeActivity.java <<'JAVA'
+          package kr.testpanda.probe;
+          import android.app.Activity;
+          import android.os.Bundle;
+          import android.util.Log;
+          import android.widget.TextView;
+          import dalvik.system.DexClassLoader;
+          import java.io.*;
+          public abstract class ProbeActivity extends Activity {
+            abstract String owner();
+            abstract String[] libraries();
+            File stage(String file)throws Exception{
+              File f=new File(getFilesDir(),file); if(f.exists())return f;
+              try(InputStream i=getAssets().open(file);FileOutputStream o=new FileOutputStream(f)){
+                f.setReadOnly();byte[] b=new byte[65536];int n;while((n=i.read(b))!=-1)o.write(b,0,n);
+              }return f;
+            }
+            @Override public void onCreate(Bundle state){
+              super.onCreate(state);
+              TextView tv=new TextView(this);tv.setText("Native runtime test: "+owner());setContentView(tv);
+              new Thread(()->{
+                try{
+                  File apk=stage(owner()+"-base.apk"),split=stage(owner()+"-split_config.arm64_v8a.apk"),helper=stage("helper.jar");
+                  String paths=helper.getAbsolutePath()+File.pathSeparator+apk.getAbsolutePath();
+                  String nativePath=split.getAbsolutePath()+"!/lib/arm64-v8a";
+                  DexClassLoader loader=new DexClassLoader(paths,getCodeCacheDir().getAbsolutePath(),nativePath,Object.class.getClassLoader());
+                  Class<?> cls=loader.loadClass("kr.testpanda.probe.NativeHelper");
+                  for(String lib:libraries()){
+                    String found=loader.findLibrary(lib);
+                    Object result=cls.getMethod("tryLoad",String.class).invoke(null,lib);
+                    Log.i("TP_NATIVE","PROBE "+owner()+" "+lib+" path="+found+" result="+result);
+                  }
+                  Log.i("TP_NATIVE","PROBE_FINISHED "+owner());
+                }catch(Throwable e){Log.e("TP_NATIVE","PROBE_FAILED "+owner(),e);}
+              }).start();
+            }
+          }
+          JAVA
+          for owner in Math Geometry Vocab; do
+            lower=$(echo "$owner" | tr '[:upper:]' '[:lower:]')
+            libs='"app","flutter"'
+            if [ "$owner" = Vocab ]; then libs='"cocos2djs"'; fi
+            cat > "probe/src/kr/testpanda/probe/${owner}Activity.java" <<JAVA
+          package kr.testpanda.probe;
+          public final class ${owner}Activity extends ProbeActivity {
+            String owner(){return "$lower";}
+            String[] libraries(){return new String[]{$libs};}
+          }
+          JAVA
+          done
+          javac -source 8 -target 8 -classpath "$J" -d probe/helper-classes $(find probe/helper -name '*.java')
+          "$B/d8" --lib "$J" --min-api 29 --output probe/helper-dex $(find probe/helper-classes -name '*.class')
+          (cd probe/helper-dex && zip -q ../assets/helper.jar classes.dex)
+          javac -source 8 -target 8 -classpath "$J" -d probe/classes $(find probe/src -name '*.java')
+          "$B/d8" --lib "$J" --min-api 29 --output probe/dex $(find probe/classes -name '*.class')
+          "$B/aapt2" link -I "$J" --manifest probe/AndroidManifest.xml -A probe/assets -o probe/unsigned.apk
+          (cd probe/dex && zip -q ../unsigned.apk classes.dex)
+          NDK=$(find "$ANDROID_HOME/ndk" -maxdepth 1 -mindepth 1 -type d | sort -V | tail -1)
+          CC=$(find "$NDK/toolchains/llvm/prebuilt" -type f -name aarch64-linux-android29-clang | head -1)
+          if [ -z "$CC" ]; then CC=$(find "$NDK/toolchains/llvm/prebuilt" -name aarch64-linux-android29-clang | head -1); fi
+          test -n "$CC"
+          mkdir -p probe/lib/arm64-v8a
+          printf 'int testpanda_probe(void){return 0;}\n' > probe/probe.c
+          "$CC" -shared -fPIC probe/probe.c -o probe/lib/arm64-v8a/libprobe.so
+          (cd probe && zip -q -0 unsigned.apk lib/arm64-v8a/libprobe.so)
+          "$B/zipalign" -f -p 4 probe/unsigned.apk probe/aligned.apk
+          keytool -genkeypair -keystore probe/test.jks -storepass android -keypass android -alias probe -dname CN=Probe -keyalg RSA -validity 30
+          "$B/apksigner" sign --ks probe/test.jks --ks-pass pass:android --key-pass pass:android --out probe/diagnostic.apk probe/aligned.apk
+          "$B/apksigner" verify probe/diagnostic.apk
+      - name: Test per-module native paths on restored KVM AVD
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 36
+          target: google_apis
+          arch: x86_64
+          profile: pixel_6
+          cores: 4
+          ram-size: 4096M
+          disable-animations: true
+          emulator-boot-timeout: 480
+          avd-name: test
+          force-avd-creation: false
+          emulator-options: -no-window -gpu swiftshader_indirect -snapshot testpanda_reuse -no-snapshot-save -noaudio -no-boot-anim
+          script: |
+            set -e
+            adb install --no-streaming --abi arm64-v8a probe/diagnostic.apk
+            adb logcat -b all -c
+            for owner in Math Geometry Vocab; do
+              adb shell am start -W -n kr.testpanda.probe/.${owner}Activity
+              sleep 8
+              adb logcat -d -s TP_NATIVE:I '*:S' | tee "native-evidence/${owner}-log.txt"
+              adb shell input keyevent KEYCODE_HOME
+            done
+            adb logcat -d -b crash > native-evidence/crash.txt
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: native-isolation-probe-evidence
+          path: native-evidence/
+      - name: Remove temporary input material
+        if: always()
+        run: rm -rf probe native-inputs
