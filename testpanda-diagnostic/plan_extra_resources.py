@@ -20,9 +20,29 @@ def run(*args):
     return subprocess.check_output([str(a) for a in args],stderr=subprocess.STDOUT,text=True)
 def sig(n):
     return n.startswith('META-INF/')
+def astc(name,b,stats):
+    import tempfile
+    # Only standard unencrypted ASTC textures. Preserve custom or unsupported data.
+    if b[:4]!=bytes.fromhex('13aba15c') or len(b)<16 or b[6]!=1:
+        stats['unsupported_ASTC']+=1
+        raise ValueError(f'Unsupported ASTC header: {name}')
+    bsize=f'{b[4]}x{b[5]}'
+    with tempfile.TemporaryDirectory(dir=W) as td:
+        d=Path(td);a=d/'src.astc';p=d/'source.png';q=d/'recolor.png';o=d/'out.astc'
+        a.write_bytes(b)
+        run('astcenc','-dl',a,p,'-j','2')
+        v,kind=design.filter_asset('texture.png',p.read_bytes())
+        q.write_bytes(v)
+        run('astcenc','-cl',q,o,bsize,'-fast','-j','2')
+        result=o.read_bytes()
+        assert result[:16]==b[:16]
+        assert len(result)==len(b)
+        stats['processed_ASTC']+=1;stats['changed_ASTC']+=int(result!=b)
+        return result
 def transform(name,b,stats):
     # Preserve binary animation and font metadata. The new interface uses its
     # own controls; this audit changes only eligible raster/SVG imagery.
+    if name.lower().endswith('.astc'):return astc(name,b,stats)
     if not name.lower().endswith(('.png','.jpg','.jpeg','.webp','.gif','.svg')):return b
     try:
         result,kind=design.filter_asset(name,b)
@@ -76,11 +96,16 @@ for i,(name,prefix,pkg) in enumerate(APPS,1):
             try:b=transform(n,new.read(n),stat)
             except ValueError as ex:b=new.read(n);unsupported.append(str(ex))
             out.writestr(n,b)
-    with zipfile.ZipFile(single) as z:
+    with zipfile.ZipFile(single) as z,zipfile.ZipFile(W/(name+'-treated-assets.zip'),'w',compression=zipfile.ZIP_DEFLATED,compresslevel=1) as final_assets:
         for n in z.namelist():
             if n.startswith('assets/') and not n.endswith('/'):
-                try:transform(n,z.read(n),stat)
-                except ValueError as ex:unsupported.append(str(ex))
+                original=z.read(n)
+                try:treated=transform(n,original,stat)
+                except (ValueError,subprocess.CalledProcessError) as ex:
+                    unsupported.append(str(ex));treated=original
+                # This intermediate archive stays in the runner, not a released APK.
+                final_assets.writestr(n,treated)
+                if n.lower().endswith(('.ttf','.otf')):assert treated==original
     with zipfile.ZipFile(stage_new) as z:
         check=read_table(z)
         assert all(check.entries.get(k)==v for k,v in initial.items())
