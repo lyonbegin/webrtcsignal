@@ -51,7 +51,35 @@ jobs:
             ~/.android/avd/epop_api30.avd
             ~/.android/avd/epop_api30.ini
           key: epop-api30-avd-clean-v1
+      - name: Restore cached snapshot and wait for Android services
+        if: steps.avd.outputs.cache-hit == 'true'
+        timeout-minutes: 12
+        run: |
+          set -eu
+          sdkmanager --install emulator platform-tools --channel=0 >/dev/null
+          export ANDROID_SERIAL=emulator-5554
+          adb start-server
+          "$ANDROID_HOME/emulator/emulator" -port 5554 -avd epop_api30 -no-window -gpu swiftshader_indirect -snapshot epop_api30_clean -no-snapshot-save -noaudio -no-boot-anim >epop-evidence/boot.log 2>&1 &
+          emulator_pid=$!
+          trap 'tail -25 epop-evidence/boot.log; adb emu kill || true' EXIT
+          ready=0
+          for attempt in $(seq 1 90); do
+            kill -0 "$emulator_pid"
+            if timeout 6 adb shell service check input 2>/dev/null | grep -q 'input: found' &&
+               timeout 6 adb shell service check package 2>/dev/null | grep -q 'package: found' &&
+               timeout 6 adb shell pm path android 2>/dev/null | grep -q 'package:' &&
+               timeout 6 adb shell input keyevent 82; then
+              ready=1
+              echo "Android services ready on attempt $attempt"
+              break
+            fi
+            sleep 2
+          done
+          test "$ready" = 1
+          grep -i 'loaded snapshot' epop-evidence/boot.log || true
+          python3 -u testpanda-epop-deep/test.py
       - name: Install only the newly traced Epop variant
+        if: steps.avd.outputs.cache-hit != 'true'
         uses: reactivecircus/android-emulator-runner@v2
         with:
           api-level: 30
