@@ -3,7 +3,7 @@ import re,collections,json
 from pathlib import Path
 BR='Lkr/reader/unified/ExtraRuntime;'
 TOKEN=re.compile(r'(?<![\w\-])0x7f[0-9a-fA-F]{6}(?![0-9a-fA-F\w])')
-def remap_ids(s,m,counts):
+def remap_block(s,m,counts):
     lines=s.splitlines(keepends=True);out=[];i=0;labels=set()
     while i<len(lines):
         line=lines[i]
@@ -41,6 +41,11 @@ def remap_ids(s,m,counts):
     for lab in labels:
         s,n=re.subn(r'(?m)^(\s*)packed-switch(\s+[^\n]+,\s*'+re.escape(lab)+r')$',r'\1sparse-switch\2',s);assert n==1
     return s
+def remap_ids(s,m,counts):
+    # Switch labels repeat across methods. Rewrite each method's own table only.
+    parts=re.split(r'(?ms)(^\.method [^\n]*\n.*?^\.end method)',s)
+    return ''.join(remap_block(part,m,counts) for part in parts)
+
 def attach(s):
     sig='attachBaseContext(Landroid/content/Context;)V'
     m=re.search(r'^\.method [^\n]*\b'+re.escape(sig)+r'\n(.*?)^\.end method',s,re.M|re.S)

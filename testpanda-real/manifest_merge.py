@@ -19,12 +19,30 @@ def fullname(n,pkg):
     if not n:return n
     return pkg+n if n.startswith('.') else pkg+'.'+n if '.' not in n else n
 def manifest_merge(base,modules):
+    # Authorities may be resource references, not literal strings.
+    from pool import Table,U16
+    import zipfile
+    with zipfile.ZipFile(Path.cwd()/'extra-resource-work/stage-3.zip') as z:
+        table=Table(z.read('resources.arsc'))
+    def auth_string(value,depth=0):
+        if isinstance(value,str):return value
+        assert depth<5 and isinstance(value,tuple) and value[0] in (1,7),('authority',value)
+        rid=value[1];tid=(rid>>16)&255;entry=rid&65535
+        strings=set()
+        for (typ,conf),(_,vals) in table.config.items():
+            if typ!=tid or entry not in vals:continue
+            raw=vals[entry];assert not U16(raw,2)&1
+            off=U16(raw,0);kind=raw[off+3];v=U32(raw,off+4)
+            if kind==3:strings.add(table.global_pool.names[v])
+            elif kind in (1,7):strings.add(auth_string((kind,v),depth+1))
+        assert len(strings)==1,('authority resource not uniquely resolved',hex(rid),strings)
+        return strings.pop()
     hc,hs,hd,hm,root=node_tree(base)
     app=next(x for x in root['children'] if x['tag']=='application')
     used={x['attrs'].get('name') for x in app['children'] if x['tag'] in COMP}
     authorities=set()
     for x in app['children']:
-        if x['tag']=='provider':authorities.update(x['attrs'].get('authorities','').split(';'))
+        if x['tag']=='provider':authorities.update(auth_string(x['attrs'].get('authorities','')).split(';'))
     existing_top={(x['tag'],x['attrs'].get('name')) for x in root['children']}
     existing_meta={(x['tag'],x['attrs'].get('name')) for x in app['children']}
     existing_query=next((x for x in root['children'] if x['tag']=='queries'),None)
@@ -51,7 +69,7 @@ def manifest_merge(base,modules):
             if new!=orig:ren[orig]=new
             used.add(new);entries[orig]=new
             if x['tag']=='provider':
-                auth=x['attrs'].get('authorities','')
+                auth=auth_string(x['attrs'].get('authorities',''))
                 if isinstance(auth,str):
                     new_auth=[]
                     for a in auth.split(';'):
@@ -90,7 +108,9 @@ def manifest_merge(base,modules):
                         nv=idx(v,True) if t==3 else v;nr=idx(raw,True)
                         if is_root and key in ('name','targetActivity','parentActivityName') and t==3:
                             val=fullname(ms[v],pkg);val=entries.get(val,val);nv=nr=add(val)
-                        if is_root and key=='authorities' and t==3:nv=nr=add(literal.get(ms[v],ms[v]))
+                        if is_root and key=='authorities':
+                            oldauth=auth_string(ms[v] if t==3 else (t,v))
+                            t=3;nv=nr=add(literal.get(oldauth,oldauth))
                         attrs.append((idx(nmi),struct.pack('<IIIHBBI',idx(nsi),idx(nmi),nr,sz,z,t,nv)))
                     if is_root:attrs.append((pidx,struct.pack('<IIIHBBI',ns,pidx,add(':tp_'+owner),8,0,3,add(':tp_'+owner))))
                     attrs.sort(key=lambda a:hm[a[0]] if a[0]<len(hm) else 0)
