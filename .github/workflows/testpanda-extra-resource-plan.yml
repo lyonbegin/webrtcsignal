@@ -36,6 +36,17 @@ jobs:
           gh release download "$tag" --repo REAndroid/APKEditor --pattern '*.jar' --output extra-tools/apkeditor.jar
           python3 -m venv .extra-venv
           .extra-venv/bin/pip install --disable-pip-version-check Pillow
+      - name: Compile new five-destination floating menu
+        run: |
+          set -euo pipefail
+          mkdir -p extra-menu-classes extra-menu-dex
+          J="$ANDROID_HOME/platforms/android-35/android.jar"
+          B="$ANDROID_HOME/build-tools/35.0.0"
+          test -f "$J"
+          javac -source 8 -target 8 -classpath "$J" -d extra-menu-classes testpanda-diagnostic/FiveStudyMenu.java 2>&1 | tee extra-resource-evidence/menu-javac.log
+          "$B/d8" --lib "$J" --min-api 29 --output extra-menu-dex $(find extra-menu-classes -name '*.class')
+          sha256sum extra-menu-dex/classes.dex > extra-resource-evidence/menu-dex-sha256.txt
+          echo FIVE_MENU_COMPILE_PASS
       - name: Audit common resource IDs and transform additional images
         run: .extra-venv/bin/python -u testpanda-diagnostic/plan_extra_resources.py
       - uses: actions/upload-artifact@v4
