@@ -1,0 +1,137 @@
+name: Epop original DEX and crash symbol cross-check
+on:
+  push:
+    branches: [test/testpanda-api29-arm64-kvm-20261212]
+    paths: ['.github/workflows/epop-symbol-audit.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+jobs:
+  static:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Download verified original Epop splits
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mkdir -p extra-inputs extra-tools epop-evidence
+          gh release download testpanda-extra-input-20261213 --repo "$GITHUB_REPOSITORY" --pattern Epop.zip --dir extra-inputs
+          (cd extra-inputs && printf '%s\n' '008eec0622909f84cdee748f8caa9c1b555f7622d8ffb6c6d2d640d47d1bb1c9  Epop.zip' | sha256sum -c -)
+      - name: Prepare pinned dex compiler
+        run: |
+          curl -fL --retry 3 https://github.com/baksmali/smali/releases/download/3.0.10/baksmali-3.0.10-fat-release.jar -o extra-tools/baksmali.jar
+          curl -fL --retry 3 https://github.com/baksmali/smali/releases/download/3.0.10/smali-3.0.10-fat-release.jar -o extra-tools/smali.jar
+          printf '%s\n' '37ae4a41a8886e15c20b8362fa4250f96bbdb55e1a608199ad8b5dff068b588f  extra-tools/baksmali.jar' '32fa0e88a6c397b3922201adf5f3e534fbaed5a663c71d0c558c3ddce0af844a  extra-tools/smali.jar' | sha256sum -c -
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Validate original DEX and ELF and inspect native symbol availability
+        run: |
+          python - <<'PY'
+          import zipfile,io,hashlib,pathlib
+          p=pathlib.Path
+          with zipfile.ZipFile('extra-inputs/Epop.zip') as src:
+              for name in src.namelist():
+                  if p(name).name in ['base.apk','split_config.arm64_v8a.apk']:
+                      p(p(name).name).write_bytes(src.read(name))
+          for apk,entry,expected in [
+             ('base.apk','classes2.dex','3480be58c4c9d43685e23bd57eff5488e4c20070dccfbcd7936926c31b14f229'),
+             ('split_config.arm64_v8a.apk','lib/arm64-v8a/libpairipcore.so','c16c560b391493fb2159af0d45760b9b63dac932a1d3463cf0fd9e79869ea118')]:
+              raw=zipfile.ZipFile(apk).read(entry)
+              assert hashlib.sha256(raw).hexdigest()==expected
+              p(p(entry).name).write_bytes(raw)
+          PY
+          sha256sum classes2.dex libpairipcore.so | tee epop-evidence/verified.txt
+          python - <<'PY'
+          import re,json,subprocess,pathlib,os
+          so='libpairipcore.so'
+          def read(*cmd):
+              return subprocess.check_output([*cmd,so],text=True)
+          addr=0x74bd4
+          sect=read('readelf','-SW')
+          info={'source_run':49012688471,'abi':'arm64-v8a','relative_pc':hex(addr),'debug_or_symbol_sections':re.findall(r'\]\s+(\.(?:dynsym|symtab|debug\w*|zdebug\w*|gnu_debug\w*|gnu_debugdata))\s',sect)}
+          info['enclosing_sections']=[]
+          for m in re.finditer(r'\]\s+(\S+)\s+\S+\s+([a-f0-9]+)\s+[0-9a-f]+\s+([0-9a-f]+)\s',sect):
+              if int(m[2],16)<=addr<int(m[2],16)+int(m[3],16):info['enclosing_sections'].append(m[1])
+          info['covering_functions']=[t[7] for line in read('readelf','-Ws').splitlines() if len(t:=line.split())>=8 and t[3]=='FUNC' and t[6]!='UND' and int(t[1],16)<=addr<int(t[1],16)+int(t[2],0)]
+          info['addr2line']=subprocess.run(['addr2line','-Cfie',so,hex(addr)],capture_output=True,text=True).stdout.strip()
+          tools=list(pathlib.Path(os.environ['ANDROID_HOME']).glob('ndk/*/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-symbolizer'))
+          if tools:
+              info['llvm-symbolizer']=subprocess.run([str(sorted(tools)[-1]),'--obj='+so,hex(addr)],capture_output=True,text=True).stdout.strip()
+          print(info)
+          pathlib.Path('epop-evidence/native.json').write_text(json.dumps(info,indent=2))
+          PY
+      - name: Baksmali, dexdump and Android SDK APK Analyzer
+        run: |
+          export PATH="$ANDROID_HOME/cmdline-tools/latest/bin:$ANDROID_HOME/build-tools/35.0.0:$PATH"
+          java -Xmx3g -jar extra-tools/baksmali.jar disassemble --api 30 -j 4 -o smali classes2.dex
+          dexdump -d classes2.dex > dump.txt
+          apkanalyzer dex code --class androidx.core.app.CoreComponentFactory base.apk > apk.txt
+          python - <<'PY'
+          from pathlib import Path
+          import json,re
+          c=Path('smali/androidx/core/app/CoreComponentFactory.smali').read_text()
+          t=Path('smali/com/pairip/StartupLauncher.smali').read_text()
+          def method(s,sig):
+              return next(x for x in s.split('.end method') if '.method' in x and sig in x.split('.method')[-1].split('\n')[0])
+          core=method(c,'<clinit>()V')
+          launch=method(t,'launch()V').split('.method')[-1]
+          data={'baksmali':{'factory_calls_launch':'StartupLauncher;->launch()V' in core,'parameters':launch.splitlines()[0],'local_names':re.findall(r'\.local \w+, "([^"]+)"',launch),'direct_method_refs':re.findall(r'invoke-\S+ \{[^}]*\}, (L[^;]+;->\w+\([^)]*\)\S+)',launch)},
+                'apkanalyzer':{'factory_calls_launch':bool(re.search(r'StartupLauncher.*launch\(',Path('apk.txt').read_text()))}}
+          with open('dump.txt',errors='replace') as f:
+              owner=False; hit=False
+              for line in f:
+                  if 'Class descriptor' in line:owner='androidx/core/app/CoreComponentFactory;' in line
+                  if owner and 'StartupLauncher' in line and 'launch' in line:hit=True
+          data['dexdump']={'factory_calls_launch':hit}
+          print(data)
+          Path('epop-evidence/three.json').write_text(json.dumps(data,indent=2))
+          PY
+      - name: JADX source-level check on the factory
+        if: always()
+        run: |
+          curl -fsSL --retry 3 https://github.com/skylot/jadx/releases/download/v1.5.3/jadx-1.5.3.zip -o jadx.zip
+          echo '8280f3799c0273fe797a2bcd90258c943e451fd195f13d05400de5e6451d15ec  jadx.zip' | sha256sum -c -
+          unzip -q jadx.zip -d jadx
+          bash jadx/bin/jadx --single-class androidx.core.app.CoreComponentFactory --single-class-output Factory.java --no-res classes2.dex > jadx-run.txt 2>&1 || tail -6 jadx-run.txt
+          python - <<'PY'
+          import pathlib,json,re
+          text=pathlib.Path('Factory.java').read_text()
+          data={'tool':'JADX 1.5.3','factory_calls_launch':bool(re.search(r'StartupLauncher\.launch\(',text)),'in_static_block':bool(re.search(r'static\s*\{[^}]*StartupLauncher\.launch\(',text))}
+          print(data)
+          pathlib.Path('epop-evidence/jadx.json').write_text(json.dumps(data,indent=2))
+          PY
+      - name: Androguard metadata and direct call signature check
+        if: always()
+        run: |
+          python -m pip install -q androguard==4.1.3
+          python - <<'PY'
+          from pathlib import Path
+          from loguru import logger
+          logger.remove()
+          from androguard.core.dex import DEX
+          import json,re
+          dex=DEX(Path('classes2.dex').read_bytes())
+          def audit(owner,name):
+              m=next(m for m in dex.get_class(owner).get_methods() if m.get_name()==name)
+              info={'method':m.get_name()+m.get_descriptor(),'declared_in':owner,'registers':m.get_code().get_registers_size(),'incoming_words':m.get_code().get_ins_size(),'invocations':[]}
+              for ins in m.get_instructions():
+                  if ins.get_name().startswith('invoke-'):
+                      info['invocations'].append(re.search(r'L[^;]+;->.*',ins.get_output())[0])
+              return info
+          data=[audit('Landroidx/core/app/CoreComponentFactory;','<clinit>'),audit('Lcom/pairip/StartupLauncher;','launch')]
+          print(data)
+          Path('epop-evidence/androguard.json').write_text(json.dumps(data,indent=2))
+          PY
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: epop-original-interface-checks
+          path: epop-evidence/
