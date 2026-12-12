@@ -60,6 +60,17 @@ for spec,app in zip(specs,APPS):
     with zipfile.ZipFile(module,'w',compression=zipfile.ZIP_DEFLATED,compresslevel=1) as z:
         z.writestr('AndroidManifest.xml',(p/'pulda-manifest.xml').read_bytes())
         for n,src,dest in dexfiles:z.write(dest,n)
+        # Java ServiceLoader descriptors and classpath resources are not signatures.
+        copied=set(z.namelist())
+        signature=re.compile(r'^META-INF/(?:MANIFEST\.MF|[^/]+\.(?:SF|RSA|DSA|EC))$',re.I)
+        for source in [single,*sorted((W/name).glob('*.apk'))]:
+            with zipfile.ZipFile(source) as original:
+                for n in original.namelist():
+                    if n in copied or n.endswith('/') or signature.match(n) or n=='AndroidManifest.xml' or n=='resources.arsc' or n.startswith(('res/','assets/','lib/')) or re.fullmatch(r'classes\d*\.dex',n):continue
+                    z.writestr(n,original.read(n));copied.add(n)
+        services=sorted(n for n in copied if n.startswith('META-INF/services/'))
+        (E/(owner+'-service-resources.json')).write_text(json.dumps(services,indent=2))
+        print('ORIGINAL_SERVICE_RESOURCES',owner,services,flush=True)
         with zipfile.ZipFile(W/(name+'-treated-assets.zip')) as a:
             for n in a.namelist():z.writestr(n,a.read(n))
     native=W/name/'split_config.arm64_v8a.apk'

@@ -66,11 +66,13 @@ public final class ExtraRuntime {
             }
             final ClassLoader host=ExtraRuntime.class.getClassLoader();
             loader=new DexClassLoader(moduleFile.getAbsolutePath(),cache.getAbsolutePath(),
-                nativeDir.getAbsolutePath()+File.pathSeparator+nativeApk.getAbsolutePath()+"!/lib/arm64-v8a",Object.class.getClassLoader()){
+                nativeApk.getAbsolutePath()+"!/lib/arm64-v8a"+File.pathSeparator+nativeDir.getAbsolutePath(),Object.class.getClassLoader()){
                 @Override protected synchronized Class<?> loadClass(String n,boolean resolve)throws ClassNotFoundException{
                     if(n.startsWith("kr.reader.unified."))return host.loadClass(n);
                     return super.loadClass(n,resolve);
                 }
+                @Override public java.net.URL getResource(String n){return findResource(n);}
+                @Override public java.util.Enumeration<java.net.URL> getResources(String n){return findResources(n);}
             };
             Log.i(TAG,"LOADER_READY "+key+" native="+nativeDir);
             return loader;

@@ -93,7 +93,7 @@ def patch(root,spec,m,ev):
         for old,new in apis.items():
             p=re.compile(r'(?m)^(\s*)invoke-virtual(/range)?(\s+\{[^}]*\},\s*)'+re.escape(old)+r'$')
             s,n=p.subn(lambda q:q[1]+'invoke-static'+(q[2] or '')+q[3]+BR+'->'+new,s);counts[new.split('(')[0]]+=n
-        if name.startswith('io.flutter.embedding.engine.loader.'):
+        if name.startswith('io.flutter.embedding.engine.loader.') or ('->nativeLibraryDir:Ljava/lang/String;' in s and ('--aot-shared-library-name' in s or 'libapp.so' in s or 'flutter_assets' in s)) or ('->getApplicationInfo(' in s and ('flutter-assets-dir' in s or 'aot-shared-library-name' in s)):
             old='Landroid/content/pm/PackageManager;->getApplicationInfo(Ljava/lang/String;I)Landroid/content/pm/ApplicationInfo;'
             p=re.compile(r'(?m)^(\s*)invoke-virtual(/range)?(\s+\{[^}]*\},\s*)'+re.escape(old)+r'$')
             s,n=p.subn(lambda q:q[1]+'invoke-static'+(q[2] or '')+q[3]+BR+'->flutterAppInfo(Landroid/content/pm/PackageManager;Ljava/lang/String;I)Landroid/content/pm/ApplicationInfo;',s);counts['flutter_info']+=n

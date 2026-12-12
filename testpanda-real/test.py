@@ -64,14 +64,24 @@ print('INSTALL',install,flush=True);assert r.returncode==0 and 'Success' in inst
 run('logcat','-b','all','-c')
 def start_host():
     print('HOST_RECOVERY',out('shell','am','start','-W','-n',PACKAGE+'/com.mathpresso.splash.presentation.SplashActivity',timeout=90),flush=True)
-    get_gate('host')
+    top,_=get_gate('host')
+    if 'com.mathpresso.' not in top:
+        switch('문제 풀이','recover-host')
+        top,_=get_gate('recovered-host')
+    assert 'com.mathpresso.' in top,top
 def get_dest(label,target,owner):
-    for i in range(10):
+    for i in range(7):
         top,nodes=capture(f'{label}-{i:02}')
         if target in top and node(nodes,'학습 도구') is not None:
             return 'PASS',top
         if 'LicenseActivity' in top and owner in ('geometry','vocab'):
             return 'LICENSE_GATE',top
+        if owner in ('math','geometry','vocab'):
+            crash=out('logcat','-d','-b','crash')
+            (E/(owner+'-crash.txt')).write_text(crash)
+            if 'Process: '+PACKAGE+':tp_'+owner in crash or 'Cmdline: '+PACKAGE+':tp_'+owner in crash:
+                print('MODULE_CRASH',owner,crash[-12000:],flush=True)
+                return 'CRASH',top
         time.sleep(3)
     return 'FAIL',top
 results=[]
@@ -88,6 +98,7 @@ try:
         ('영어 어휘','org.cocos2dx.javascript.AppActivity','vocab')]:
         row={'module':owner,'expected':target}
         try:
+            run('logcat','-b','crash','-c')
             switch(label,'to-'+owner)
             state,top=get_dest('destination-'+owner,target,owner)
             row.update({'result':state,'top':top,'process':out('shell','pidof',PACKAGE+(':tp_'+owner if owner!='pulda' else '')).strip()})
