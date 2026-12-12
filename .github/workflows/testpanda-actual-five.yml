@@ -1,0 +1,105 @@
+name: Actual five module integration and saved AVD verification
+on:
+  push:
+    branches: [test/testpanda-api29-arm64-kvm-20261212]
+    paths: ['.github/workflows/testpanda-actual-five.yml','testpanda-real/**']
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+jobs:
+  static:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+        with:
+          repository: lyonbegin/next-book-inventory
+          ref: ae4639ce26ca3077639033549b45a902cef20cf3
+          path: integration-source
+      - name: Restore verified installed AVD
+        uses: actions/cache/restore@v4
+        id: avd
+        with:
+          path: |
+            ~/.android/avd/test.avd
+            ~/.android/avd/test.ini
+            patched-inputs/qanda
+          key: tp-installed-api36-qanda-v1-64fbccab0b8a1405ac4fe285c075bf951dfedfd8ed1d58583b8eb8b3d0d84917-8f7ee14a
+      - name: Require existing AVD (no cold rebuild)
+        run: |
+          test "${{ steps.avd.outputs.cache-hit }}" = true
+          test -d "$HOME/.android/avd/test.avd"
+          test -c /dev/kvm
+          sudo chmod a+rw /dev/kvm
+          mkdir -p evidence
+          find "$HOME/.android/avd/test.avd" -maxdepth 2 -type f > evidence/restored-avd-files.txt
+      - name: Resolve SDK path
+        id: sdk
+        run: echo "dir=$ANDROID_HOME" >> "$GITHUB_OUTPUT"
+      - name: Restore existing system image
+        uses: actions/cache/restore@v4
+        id: sdk-cache
+        with:
+          path: ${{ steps.sdk.outputs.dir }}/system-images/android-36/google_apis/x86_64
+          key: tp-api36-google-apis-x86_64-ubuntu24-v1
+      - name: Require cached SDK system image
+        run: test "${{ steps.sdk-cache.outputs.cache-hit }}" = true
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Download verified two-app baseline and original three archives
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          mkdir -p extra-inputs verified-baseline extra-tools extra-resource-evidence
+          gh run download 48987232714 --repo "$GITHUB_REPOSITORY" --name verified-integrated-apk --dir verified-baseline
+          gh release download testpanda-extra-input-20261213 --repo "$GITHUB_REPOSITORY" --pattern '*.zip' --dir extra-inputs
+          (cd extra-inputs && printf '%s\n' '008eec0622909f84cdee748f8caa9c1b555f7622d8ffb6c6d2d640d47d1bb1c9  Epop.zip' 'c184c44d40398f402f8ac995398afec248eb990722a7e131668fb10c8f6c0796  GeoGebra_Math_Solver.zip' '0b6d57b7bfee8a1c9734acb8a91e254e7d8a5249212d1d9a7fa5c60da1b58101  Geometry_Solver_Trigonometry.zip' | sha256sum -c -)
+          tag=V1.4.9
+          if ! gh release view "$tag" --repo REAndroid/APKEditor >/dev/null 2>&1; then tag=v1.4.9; fi
+          gh release download "$tag" --repo REAndroid/APKEditor --pattern '*.jar' --output extra-tools/apkeditor.jar
+          python3 -m venv .extra-venv
+          .extra-venv/bin/pip install --disable-pip-version-check Pillow
+      - name: Prepare pinned dex compiler
+        run: |
+          curl -fL --retry 3 https://github.com/baksmali/smali/releases/download/3.0.10/baksmali-3.0.10-fat-release.jar -o extra-tools/baksmali.jar
+          curl -fL --retry 3 https://github.com/baksmali/smali/releases/download/3.0.10/smali-3.0.10-fat-release.jar -o extra-tools/smali.jar
+          printf '%s\n' '37ae4a41a8886e15c20b8362fa4250f96bbdb55e1a608199ad8b5dff068b588f  extra-tools/baksmali.jar' '32fa0e88a6c397b3922201adf5f3e534fbaed5a663c71d0c558c3ddce0af844a  extra-tools/smali.jar' | sha256sum -c -
+      - name: Prepare ASTC image codec only
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y astcenc
+      - name: Assemble original modules and common resource table
+        run: .extra-venv/bin/python -u testpanda-real/build.py
+      - name: Install and switch actual five activities on restored KVM AVD
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 36
+          target: google_apis
+          arch: x86_64
+          profile: pixel_6
+          cores: 4
+          ram-size: 4096M
+          disable-animations: true
+          emulator-boot-timeout: 480
+          avd-name: test
+          force-avd-creation: false
+          emulator-options: -no-window -gpu swiftshader_indirect -snapshot testpanda_reuse -no-snapshot-save -noaudio -no-boot-anim
+          script: python3 -u testpanda-real/test.py
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: actual-five-module-evidence
+          path: extra-resource-evidence/
+      - uses: actions/upload-artifact@v4
+        if: success()
+        with:
+          name: verified-actual-five-apk
+          path: extra-resource-work/TestPanda_Actual_Five.apk
+      - name: Clean up temporary APK data
+        if: always()
+        run: rm -rf verified-baseline extra-inputs extra-resource-work
