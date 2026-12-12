@@ -1,0 +1,61 @@
+#!/usr/bin/env bash
+set -euo pipefail
+mkdir -p evidence
+adb devices -l | tee evidence/devices.txt
+adb shell getprop ro.build.version.sdk | tee evidence/api.txt
+adb shell getprop ro.product.cpu.abilist | tee evidence/abi.txt
+adb shell getprop ro.dalvik.vm.native.bridge | tee evidence/native-bridge.txt
+grep -qx 30 evidence/api.txt
+grep -q arm64-v8a evidence/abi.txt
+grep -q libndk_translation.so evidence/native-bridge.txt
+adb logcat -c
+adb install --abi arm64-v8a --no-incremental probe.apk | tee evidence/probe-install.txt
+grep -q Success evidence/probe-install.txt
+adb shell am start -W -n kr.testpanda.envprobe/.Main | tee evidence/probe-launch.txt
+for i in $(seq 1 20); do
+ adb logcat -d -s TP_ARM64_PROBE:I > evidence/probe-log.txt
+ if grep -q 'ARM64_JNI_PASS value=29' evidence/probe-log.txt; then break; fi
+ sleep 2
+done
+grep -q 'ARM64_JNI_PASS value=29' evidence/probe-log.txt
+adb shell dumpsys package kr.testpanda.envprobe | grep primaryCpuAbi | tee evidence/probe-package.txt
+grep -q 'primaryCpuAbi=arm64-v8a' evidence/probe-package.txt
+adb exec-out screencap -p > evidence/probe.png
+adb uninstall kr.testpanda.envprobe
+echo KVM_ARM64_JNI_ENVIRONMENT_PASS | tee evidence/environment-result.txt
+if [[ ! -f private-inputs/SHA256SUMS.txt ]]; then
+ echo ORIGINAL_APKS_NOT_AVAILABLE_ON_RUNNER | tee evidence/originals-result.txt
+ exit 0
+fi
+(cd private-inputs && sha256sum -c SHA256SUMS.txt)
+run_original() {
+ local label="$1" pkg="$2" activity="$3"; shift 3
+ mkdir -p "evidence/$label"
+ adb uninstall "$pkg" >/dev/null 2>&1 || true
+ adb logcat -c
+ set +e
+ timeout 600 adb install-multiple --abi arm64-v8a "$@" 2>&1 | tee "evidence/$label/install.txt"
+ local rc=${PIPESTATUS[0]}
+ set -e
+ echo "$rc" > "evidence/$label/install-exit.txt"
+ if [[ $rc == 124 ]]; then
+  timeout 30 adb shell pm path "$pkg" > "evidence/$label/late-path.txt" || true
+ fi
+ if ! adb shell pm path "$pkg" | grep -q '^package:'; then
+  echo INSTALL_NOT_VERIFIED > "evidence/$label/result.txt"; return 0
+ fi
+ adb shell dumpsys package "$pkg" | grep -E 'primaryCpuAbi|versionName|versionCode' > "evidence/$label/package.txt" || true
+ timeout 120 adb shell am start -W -n "$activity" > "evidence/$label/start.txt" 2>&1 || true
+ for n in 1 2 3; do
+  sleep 10
+  adb shell dumpsys activity activities > "evidence/$label/activity-$n.txt" || true
+  adb exec-out screencap -p > "evidence/$label/screen-$n.png" || true
+ done
+ adb logcat -d -v threadtime > "evidence/$label/logcat.txt" || true
+ adb shell dumpsys activity lastanr > "evidence/$label/lastanr.txt" || true
+ echo INSTALLED_RUNTIME_REVIEW_REQUIRED > "evidence/$label/result.txt"
+ adb uninstall "$pkg" || true
+}
+Q=private-inputs/qanda; P=private-inputs/pulda
+run_original QANDA com.mathpresso.qanda com.mathpresso.qanda/com.mathpresso.splash.presentation.SplashActivity "$Q/base.apk" "$Q/split_config.arm64_v8a.apk" "$Q/split_config.xxhdpi.apk"
+run_original PULDA com.filledu.pulda2 com.filledu.pulda2/.MainActivity "$P/base.apk" "$P/split_config.arm64_v8a.apk" "$P/split_config.ko.apk" "$P/split_config.xxhdpi.apk"
