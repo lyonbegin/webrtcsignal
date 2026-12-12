@@ -53,7 +53,15 @@ def crash_frames(crash, report):
             match=re.search(r'#(\d+) pc\s+([a-fA-F0-9]+)\s+(.+)',line)
             if match:
                 frames.append({'index':match[1],'pc':match[2],'module':match[3].split('/')[-1][:240]})
-        if frames:return {'status':'matched','identity':key,'frames':frames}
+        if frames:
+            addr=int(key[1][2],16)
+            regions=[]
+            for m in re.finditer(r"(?m)^[ \t\-–>]*([0-9a-f']{8,20})-([0-9a-f']{8,20})\s+([r-][w-][x-])[ps]?\s+([^\n]*)",block):
+                lo,hi=[int(t.replace("'",""),16) for t in m.groups()[:2]]
+                if lo<=addr<=hi:
+                    label=re.search(r'[\w.-]+\.(?:so|apk|dex|art|oat)\b',m[4])
+                    regions.append({'permissions':m[3],'file':label[0] if label else 'unresolved'})
+            return {'status':'matched','identity':key,'frames':frames,'fault_regions':regions,'map_present':'memory map' in block}
     return {'status':'no matching frames','identity':key}
 
 def collect_crash(crash):
@@ -67,6 +75,32 @@ def collect_crash(crash):
     if 'identity' in result and 'frames' not in result:
         result['logcat_fallback']=crash_frames(crash,crash).get('frames',[])
     (E/'crash-frames.json').write_text(json.dumps(result,indent=2))
+
+def symbolize_prior_guest_frame():
+    # Android 16 guest PC from run 49012688471. Never apply it to host PCs.
+    import hashlib
+    so=W/'libpairipcore.so'
+    result={'source_run':49012688471,'guest_pc':'0x74bd4'}
+    try:
+        result['sha256']=hashlib.sha256(so.read_bytes()).hexdigest()
+        if result['sha256']!='c16c560b391493fb2159af0d45760b9b63dac932a1d3463cf0fd9e79869ea118':
+            raise ValueError('different binary')
+        def tool(*args):
+            return subprocess.check_output([*args,str(so)],text=True,timeout=15)
+        hdr=tool('readelf','-SW')
+        result['symbol_sections']=re.findall(r'\]\s+(\.(?:symtab|dynsym|debug\w*|zdebug\w*|gnu_debug\w*|gnu_debugdata))\s',hdr)
+        result['build_id']=re.findall('Build ID: (\\w+)',tool('readelf','-n'))
+        pc=int(result['guest_pc'],16)
+        result['covering_functions']=[]
+        for line in tool('readelf','-Ws').splitlines():
+            f=line.split()
+            if len(f)>=8 and f[3]=='FUNC' and f[6]!='UND' and int(f[1],16)<=pc<int(f[1],16)+int(f[2],0):
+                result['covering_functions'].append(f[7])
+        result['addr2line']=subprocess.run(['addr2line','-Cfie',str(so),hex(pc)],capture_output=True,text=True,timeout=15).stdout.strip()
+    except Exception as exc:result['error']=str(exc)
+    (E/'guest-symbols.json').write_text(json.dumps(result,indent=2))
+    print('GUEST_SYMBOLS',result,flush=True)
+symbolize_prior_guest_frame()
 
 for key in ['ro.build.version.sdk','ro.build.version.release','ro.product.cpu.abilist','ro.dalvik.vm.native.bridge','ro.build.fingerprint','ro.product.cpu.abi']:
     save(key,'shell','getprop',key)
