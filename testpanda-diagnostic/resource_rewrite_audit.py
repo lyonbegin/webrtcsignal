@@ -53,12 +53,19 @@ for owner in ['qanda','pulda']:
         durations.append(max(0,int(fr.info.get('duration',0))))
        row['frames']=len(frames)
        assert frames
-       out=io.BytesIO();frames[0].save(out,format='PNG',save_all=len(frames)>1,append_images=frames[1:],duration=durations,loop=im.info.get('loop',0),optimize=False)
-       transformed=out.getvalue()
-       with Image.open(io.BytesIO(transformed)) as check:
-        assert check.size==im.size
-        assert getattr(check,'n_frames',1)==len(frames)
-       row['output_sha256']=sha(transformed);row['filter_status']='STAGING_FILTER_VERIFIED'
+       # Encode each animation frame independently; PNG/APNG encoders can
+       # silently coalesce equal adjacent frames. Include original timing in
+       # the audit digest instead of claiming a rewritten GIF.
+       manifest=[]
+       for idx,frame in enumerate(frames):
+        out=io.BytesIO();frame.save(out,format='PNG',optimize=False)
+        transformed=out.getvalue()
+        with Image.open(io.BytesIO(transformed)) as check:
+         assert check.size==im.size
+         assert check.convert('RGBA').tobytes()==frame.tobytes()
+        manifest.append({'index':idx,'duration_ms':durations[idx],'sha256':sha(transformed)})
+       row['output_sha256']=sha(json.dumps({'loop':im.info.get('loop',0),'frames':manifest},sort_keys=True).encode())
+       row['filter_status']='FRAME_STAGING_VERIFIED' if len(frames)>1 else 'STAGING_FILTER_VERIFIED'
        counts['raster_filter_verified']+=1
      except Exception as ex:
       row['filter_status']='DECODE_OR_ENCODING_REVIEW:'+type(ex).__name__
