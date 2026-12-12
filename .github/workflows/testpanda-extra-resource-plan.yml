@@ -1,0 +1,48 @@
+name: Five module resource and visual treatment audit
+on:
+  push:
+    branches: [test/testpanda-api29-arm64-kvm-20261212]
+    paths: ['.github/workflows/testpanda-extra-resource-plan.yml','testpanda-diagnostic/plan_extra_resources.py']
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+jobs:
+  static:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+        with:
+          repository: lyonbegin/next-book-inventory
+          ref: ae4639ce26ca3077639033549b45a902cef20cf3
+          path: integration-source
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Download verified two-app baseline and original three archives
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          mkdir -p extra-inputs verified-baseline extra-tools extra-resource-evidence
+          gh run download 48987232714 --repo "$GITHUB_REPOSITORY" --name verified-integrated-apk --dir verified-baseline
+          gh release download testpanda-extra-input-20261213 --repo "$GITHUB_REPOSITORY" --pattern '*.zip' --dir extra-inputs
+          (cd extra-inputs && printf '%s\n' '008eec0622909f84cdee748f8caa9c1b555f7622d8ffb6c6d2d640d47d1bb1c9  Epop.zip' 'c184c44d40398f402f8ac995398afec248eb990722a7e131668fb10c8f6c0796  GeoGebra_Math_Solver.zip' '0b6d57b7bfee8a1c9734acb8a91e254e7d8a5249212d1d9a7fa5c60da1b58101  Geometry_Solver_Trigonometry.zip' | sha256sum -c -)
+          tag=V1.4.9
+          if ! gh release view "$tag" --repo REAndroid/APKEditor >/dev/null 2>&1; then tag=v1.4.9; fi
+          gh release download "$tag" --repo REAndroid/APKEditor --pattern '*.jar' --output extra-tools/apkeditor.jar
+          python3 -m venv .extra-venv
+          .extra-venv/bin/pip install --disable-pip-version-check Pillow
+      - name: Audit common resource IDs and transform additional images
+        run: .extra-venv/bin/python -u testpanda-diagnostic/plan_extra_resources.py
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: five-module-resource-audit
+          path: extra-resource-evidence/
+      - name: Clean up temporary APK data
+        if: always()
+        run: rm -rf verified-baseline extra-inputs extra-resource-work
