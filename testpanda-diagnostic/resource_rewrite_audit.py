@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """Inventory every original resource and verify transformations without publishing original UI assets."""
 import collections,csv,hashlib,io,json,pathlib,re,subprocess,sys,zipfile
-from PIL import Image,ImageOps,ImageSequence
+from PIL import Image,ImageOps,ImageSequence,ImageColor
+import xml.etree.ElementTree as ET
 root=pathlib.Path('private-inputs')
 e=pathlib.Path('evidence');e.mkdir(exist_ok=True)
 aapt=sys.argv[1]
@@ -11,6 +12,41 @@ summary={}
 resources={}
 assets=[]
 def sha(b):return hashlib.sha256(b).hexdigest()
+PAINT={'fill','stroke','color','stop-color','flood-color','lighting-color'}
+def mono(value):
+    v=value.strip()
+    if v.lower() in ('none','currentcolor','inherit','transparent','context-fill','context-stroke','initial','unset','revert') or v.startswith(('url(', 'var(')):
+        return value
+    try:
+        rgba=ImageColor.getcolor(v,'RGBA')
+    except ValueError:
+        return value
+    l=round((299*rgba[0]+587*rgba[1]+114*rgba[2])/1000)
+    return '#%02x%02x%02x'%(l,l,l) if rgba[3]==255 else 'rgba(%d,%d,%d,%.8g)'%(l,l,l,rgba[3]/255)
+def css_mono(text):
+    return re.sub(r'(?i)(?<![\w-])(fill|stroke|color|stop-color|flood-color|lighting-color)(\s*:\s*)([^;{}]+)',lambda m:m[1]+m[2]+mono(m[3].strip()),text)
+def svg_filter(data):
+    root=ET.fromstring(data)
+    changes=0
+    def walk(node):
+        nonlocal changes
+        for k,v in list(node.attrib.items()):
+            if k in PAINT: revised=mono(v)
+            elif k=='style': revised=css_mono(v)
+            else: continue
+            if revised!=v:
+                node.set(k,revised);changes+=1
+        if node.tag.rsplit('}',1)[-1]=='style' and node.text:
+            revised=css_mono(node.text)
+            if revised!=node.text:node.text=revised;changes+=1
+        for c in node:walk(c)
+    def geometry(node):
+        return [(n.tag,tuple(sorted((k,v) for k,v in n.attrib.items() if k not in PAINT and k!='style'))) for n in node.iter()]
+    orig_geometry=geometry(root)
+    walk(root)
+    out=ET.tostring(root,encoding='utf-8')
+    assert geometry(ET.fromstring(out))==orig_geometry, 'geometry changed'
+    return out,changes
 def csv_out(name,rows,fields):
  with (e/name).open('w',encoding='utf-8',newline='') as f:
   w=csv.DictWriter(f,fieldnames=fields);w.writeheader();w.writerows(rows)
@@ -38,7 +74,15 @@ for owner in ['qanda','pulda']:
     data=z.read(info)
     row={'owner':owner,'split':apk.name,'original_path':n,'extension':ext,'original_sha256':sha(data),'staged_unique_name':owner+'_'+sha(n.encode())[:12]+'_'+pathlib.PurePosixPath(n).name,'width':'','height':'','frames':'','output_sha256':'','filter_status':'','runtime_path_policy':'preserve referenced path until coordinated rewrite'}
     if ext=='.svg':
-     counts['vector_manual_reauthor']+=1;row['filter_status']='VECTOR_REVIEW_REQUIRED'
+     try:
+      transformed,nchanges=svg_filter(data)
+      row['output_sha256']=sha(transformed)
+      row['filter_status']='SVG_PAINT_STAGE_VERIFIED_CHANGED' if nchanges else 'SVG_PAINT_STAGE_VERIFIED_NO_COLOR_CHANGE'
+      counts['svg_filter_verified']+=1
+      counts['svg_with_paint_change' if nchanges else 'svg_without_paint_change']+=1
+     except Exception as ex:
+      row['filter_status']='SVG_REVIEW:'+type(ex).__name__
+      counts['svg_review']+=1
     else:
      try:
       with Image.open(io.BytesIO(data)) as im:
@@ -85,7 +129,7 @@ planned=[(r['type'],r['proposed_name']) for r in rows]
 assert len(planned)==len(set(planned)),'Proposed name collision'
 summary['cross_module_original_name_collisions']=len(collisions)
 summary['proposed_namespace_collisions']=len(planned)-len(set(planned))
-summary['scope']='Bitmap staging verification only; no proprietary UI packaged. Android name mapping is a plan, no DEX or native references rewritten.'
+summary['scope']='Bitmap and SVG paint staging verification only; no proprietary UI packaged. Android name mapping is a plan, no DEX or native references rewritten.'
 csv_out('image-filter-inventory.csv',assets,list(assets[0]))
 csv_out('resource-name-map.csv',rows,list(rows[0]))
 (e/'summary.json').write_text(json.dumps(summary,indent=2,ensure_ascii=False))
