@@ -20,6 +20,11 @@ with zipfile.ZipFile('extra-inputs/Epop.zip') as z:
             p.write_bytes(z.read(i))
 files=sorted(orig.glob('*.apk'));assert len(files)==4
 base=next(p for p in files if p.name=='base.apk')
+# Record only Cocos library metadata, not unrelated manifest values.
+xml=subprocess.run([str(BT/'aapt2'),'dump','xmltree',str(base),'--file','AndroidManifest.xml'],capture_output=True,text=True)
+parts=xml.stdout.splitlines()
+selected=[line.strip() for line in parts if 'android.app.lib_name' in line or '"cocos2djs"' in line]
+(E/'cocos-metadata.json').write_text(json.dumps({'exit':xml.returncode,'matched':selected},indent=2))
 inventory=[]
 for p in files:
     run('original-cert-'+p.stem,BT/'apksigner','verify','--print-certs',p)
@@ -84,6 +89,21 @@ with zipfile.ZipFile(base) as z:
                             return extra+marker(label+' RETURN')+line
                         body=re.sub(r'(?m)^    return(?:-void|-object|-wide)?(?: [vp]\d+)?$',ret,body)
                 return head+'\n'+body+'.end method'
+            if cls in ('Lorg/cocos2dx/lib/Cocos2dxActivity;','Lorg/cocos2dx/javascript/AppActivity;'):
+                summary={'class':cls,'dex':n,'methods':{}}
+                for match in method.finditer(s):
+                    signature=match[1].split()[-1]
+                    if not signature.startswith(('onCreate(','onLoadNativeLibraries(')): continue
+                    lines=[]
+                    for line in match[2].splitlines():
+                        item=line.strip()
+                        if signature.startswith('onLoadNativeLibraries('):
+                            if item.startswith(('invoke-','move-result','iget-object','.param ','.local ','.registers','return','move-object','const/','const-','sget-object')):
+                                lines.append(item)
+                        elif re.search(r'->(onCreate|onLoadNativeLibraries|init|loadLibrary)\(',item) or item.startswith(('.param ','.local ')):
+                            lines.append(item)
+                    summary['methods'][signature]=lines
+                (E/(f.stem+'-loader-summary.json')).write_text(json.dumps(summary,indent=2))
             result=method.sub(inject,s)
             if result!=s:f.write_text(result);count+=1
         if count:
