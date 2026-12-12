@@ -2,7 +2,7 @@ name: TestPanda Android 10 SDK and ARM64 KVM environment
 on:
   push:
     branches: [test/testpanda-api29-arm64-kvm-20261212]
-    paths: ['.github/workflows/testpanda-api29-arm64-kvm.yml', 'private-inputs/**', 'Qanda.zip', 'Pulda.zip', 'testpanda-diagnostic/prepare_originals.py']
+    paths: ['.github/workflows/testpanda-api29-arm64-kvm.yml', 'private-inputs/**', 'Qanda.zip', 'Pulda.zip', 'testpanda-diagnostic/prepare_originals.py', 'testpanda-diagnostic/kvm-api29-test.sh']
   workflow_dispatch:
     inputs:
       input_run_id: {type: string, required: false}
@@ -197,7 +197,7 @@ jobs:
           "$B/apksigner" sign --ks probe/debug.jks --ks-pass pass:android --out probe.apk probe/aligned.apk
           "$B/apksigner" verify --verbose probe.apk | tee evidence/signature.txt
           "$B/aapt2" dump badging probe.apk | tee evidence/badging.txt
-      - name: Restore AVD and wait for Android system services before APK testing
+      - name: Restore cached AVD and run original APK startup diagnostics
         shell: bash
         run: |
           set -euo pipefail
