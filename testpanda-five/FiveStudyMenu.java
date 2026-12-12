@@ -59,7 +59,7 @@ final class FiveStudyMenu {
             b.setOnClickListener(w->{scroll.setVisibility(View.GONE);launch(a,r);});
         }
         scroll.addView(choices);
-        int height=Math.min(dp(a,270),Math.max(dp(a,96),root.getHeight()-dp(a,170)));
+        int height=dp(a,270);
         panel.addView(scroll,new LinearLayout.LayoutParams(dp(a,128),height));
         Button toggle=button(a,"학습 도구",0xff0f5065);
         toggle.setOnClickListener(w->scroll.setVisibility(scroll.getVisibility()==View.VISIBLE?View.GONE:View.VISIBLE));
