@@ -1,0 +1,61 @@
+name: Epop replacement single APK packaging
+on:
+  push:
+    branches:
+      - test/testpanda-api29-arm64-kvm-20261212
+    paths:
+      - .github/workflows/epop-replacement-single-apk.yml
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  single:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Fetch supplied split APK set and pinned merger
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -eu
+          mkdir -p input output
+          gh release download epop-443-replacement-20261213 --repo "$GITHUB_REPOSITORY" --pattern Epop_443_new_input_20261213.zip
+          echo 'eabe8f4301334793f4e260c3ef36d988f25fc80abfbe8371a2e1aa0b1d6de6a4  Epop_443_new_input_20261213.zip' | sha256sum -c -
+          unzip -q Epop_443_new_input_20261213.zip -d input
+          tag=V1.4.9
+          if ! gh release view "$tag" --repo REAndroid/APKEditor >/dev/null 2>&1; then tag=v1.4.9; fi
+          gh release download "$tag" --repo REAndroid/APKEditor --pattern '*.jar' --output apkeditor.jar
+      - name: Merge splits into one APK and debug sign
+        run: |
+          set -eu
+          BT="$ANDROID_HOME/build-tools/35.0.0"
+          if [ ! -x "$BT/apksigner" ]; then "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install 'build-tools;35.0.0'; fi
+          java -jar apkeditor.jar m -i input -o merged.apk
+          "$BT/zipalign" -P 16 -f 4 merged.apk aligned.apk
+          keytool -genkeypair -keystore "$RUNNER_TEMP/debug.jks" -storepass android -keypass android -alias androiddebugkey -keyalg RSA -keysize 2048 -validity 365 -dname 'CN=Android Debug,O=Android,C=US' -noprompt
+          "$BT/apksigner" sign --ks "$RUNNER_TEMP/debug.jks" --ks-key-alias androiddebugkey --ks-pass pass:android --key-pass pass:android --out output/Epop_443_Replacement_Debug.apk aligned.apk
+          "$BT/apksigner" verify --verbose output/Epop_443_Replacement_Debug.apk
+          "$BT/zipalign" -c -P 16 4 output/Epop_443_Replacement_Debug.apk
+          "$BT/aapt2" dump badging output/Epop_443_Replacement_Debug.apk | head -20
+          python3 - <<'PY'
+          import zipfile,pathlib,hashlib
+          with zipfile.ZipFile('output/Epop_443_Replacement_Debug.apk') as dst:
+              for p in pathlib.Path('input').glob('*.apk'):
+                  with zipfile.ZipFile(p) as src:
+                      for n in src.namelist():
+                          if (n.startswith('classes') and n.endswith('.dex')) or (n.startswith('lib/') and n.endswith('.so')):
+                              assert hashlib.sha256(src.read(n)).digest()==hashlib.sha256(dst.read(n)).digest(), n
+                              print(n, 'unchanged')
+          PY
+          ls -lh output/Epop_443_Replacement_Debug.apk
+          sha256sum output/Epop_443_Replacement_Debug.apk
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Epop_443_Replacement_Debug_APK
+          path: output/Epop_443_Replacement_Debug.apk
+          compression-level: 0
+          retention-days: 3
