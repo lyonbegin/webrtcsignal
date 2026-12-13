@@ -30,8 +30,8 @@ jobs:
       - name: Prepare ordinary test signing without modifying app code
         run: |
           set -eu
-          sdkmanager 'build-tools;35.0.0'
           BT="$ANDROID_HOME/build-tools/35.0.0"
+          if [ ! -x "$BT/apksigner" ]; then "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install 'build-tools;35.0.0'; fi
           if "$BT/apksigner" verify input/base.apk; then
             echo BASE_SIGNATURE_PRESENT
           else
