@@ -86,7 +86,7 @@ jobs:
           pid=$(adb shell pidof kr.epopsoft.word | tr -d '\r' || true)
           echo "APP_PID=${pid:-absent}"
           adb shell dumpsys activity activities | grep -E 'mResumedActivity|topResumedActivity' | head -3 || true
-          adb logcat -d -b crash | grep -E 'Fatal signal|FATAL EXCEPTION|Cmdline: kr.epopsoft.word' | head -15 || true
+          adb logcat -b system,main,crash -d -v threadtime | grep -A40 -B10 "Fatal signal 11" || true
           SH
       - name: Install and launch on saved Android 11 AVD
         uses: reactivecircus/android-emulator-runner@v2
