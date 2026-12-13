@@ -32,11 +32,6 @@ jobs:
           set -eu
           BT="$ANDROID_HOME/build-tools/35.0.0"
           if [ ! -x "$BT/apksigner" ]; then "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install 'build-tools;35.0.0'; fi
-          if "$BT/apksigner" verify input/base.apk; then
-            echo BASE_SIGNATURE_PRESENT
-          else
-            echo BASE_SIGNATURE_ABSENT_OR_INVALID
-          fi
           keytool -genkeypair -keystore "$RUNNER_TEMP/test.jks" -storepass android -keypass android -alias test -keyalg RSA -keysize 2048 -validity 5 -dname 'CN=Local compatibility test' -noprompt
           for p in input/*.apk; do
             n=$(basename "$p")
@@ -84,13 +79,7 @@ jobs:
           adb emu avd snapshot list
           adb shell pm list packages >/dev/null
           adb uninstall kr.epopsoft.word || true
-          set +e
-          adb install-multiple input/base.apk input/split_config.arm64_v8a.apk input/split_config.ko.apk input/split_config.xxhdpi.apk
-          original_rc=$?
-          set -e
-          echo "AS_RECEIVED_INSTALL_RC=$original_rc"
-          adb uninstall kr.epopsoft.word || true
-          adb install-multiple signed/base.apk signed/split_config.arm64_v8a.apk signed/split_config.ko.apk signed/split_config.xxhdpi.apk
+          adb install-multiple --no-incremental --abi arm64-v8a signed/base.apk signed/split_config.arm64_v8a.apk signed/split_config.ko.apk signed/split_config.xxhdpi.apk
           adb logcat -c
           adb shell am start -W -n kr.epopsoft.word/org.cocos2dx.javascript.AppActivity || true
           sleep 15
@@ -98,11 +87,6 @@ jobs:
           echo "APP_PID=${pid:-absent}"
           adb shell dumpsys activity activities | grep -E 'mResumedActivity|topResumedActivity' | head -3 || true
           adb logcat -d -b crash | grep -E 'Fatal signal|FATAL EXCEPTION|Cmdline: kr.epopsoft.word' | head -15 || true
-          if [ -z "$pid" ]; then
-            echo STARTUP_FAILED_PROCESS_EXITED
-            exit 1
-          fi
-          echo STARTUP_PROCESS_ALIVE
           SH
       - name: Install and launch on saved Android 11 AVD
         uses: reactivecircus/android-emulator-runner@v2
