@@ -1,0 +1,73 @@
+name: Exact delivered Epop single APK runtime check
+on:
+  push:
+    branches:
+      - test/testpanda-api29-arm64-kvm-20261212
+    paths:
+      - .github/workflows/epop-single-apk-runtime-check.yml
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  check:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - name: Fetch exact delivered APK
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release download epop-443-replacement-20261213 --repo "$GITHUB_REPOSITORY" --pattern Epop_443_Replacement_Debug.apk
+          echo 'd213e2b79a01d630e850e807f33f632d395365cad5888f003a442a8530147b9f  Epop_443_Replacement_Debug.apk' | sha256sum -c -
+      - name: Enable KVM
+        run: sudo chmod a+rw /dev/kvm
+      - name: Resolve SDK path
+        id: sdk
+        run: echo "dir=$ANDROID_HOME" >> "$GITHUB_OUTPUT"
+      - name: Restore Android 11 system image
+        id: sdkcache
+        uses: actions/cache/restore@v4
+        with:
+          path: ${{ steps.sdk.outputs.dir }}/system-images/android-30/google_apis/x86_64
+          key: epop-api30-google-apis-x86_64-v1
+      - name: Restore previous Android 11 AVD
+        id: avd
+        uses: actions/cache/restore@v4
+        with:
+          path: |
+            ~/.android/avd/epop_api30.avd
+            ~/.android/avd/epop_api30.ini
+          key: epop-api30-avd-clean-v1
+      - name: Require prior cache and prepare direct ADB commands
+        run: |
+          test "${{ steps.avd.outputs.cache-hit }}" = true
+          test "${{ steps.sdkcache.outputs.cache-hit }}" = true
+          cat > "$RUNNER_TEMP/check.sh" <<'SH'
+          #!/bin/bash
+          set -eu
+          adb wait-for-device
+          adb shell getprop ro.product.cpu.abilist
+          adb shell pm path kr.epopsoft.word || true
+          adb install --no-incremental -r Epop_443_Replacement_Debug.apk
+          adb shell pm path kr.epopsoft.word
+          adb logcat -c
+          adb shell am start -W -n kr.epopsoft.word/org.cocos2dx.javascript.AppActivity
+          sleep 15
+          adb shell pidof kr.epopsoft.word || true
+          adb shell dumpsys activity activities | grep -E 'mResumedActivity|topResumedActivity' | head -3 || true
+          adb logcat -d -b crash | head -80
+          SH
+      - name: Install the exact single APK and launch
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 30
+          target: google_apis
+          arch: x86_64
+          profile: pixel_6
+          cores: 4
+          ram-size: 4096M
+          avd-name: epop_api30
+          force-avd-creation: false
+          disable-animations: true
+          emulator-options: -no-window -gpu swiftshader_indirect -snapshot epop_api30_clean -no-snapshot-save -noaudio -no-boot-anim
+          script: bash "$RUNNER_TEMP/check.sh"
