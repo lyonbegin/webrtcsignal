@@ -91,7 +91,6 @@ jobs:
           echo "AS_RECEIVED_INSTALL_RC=$original_rc"
           adb uninstall kr.epopsoft.word || true
           adb install-multiple signed/base.apk signed/split_config.arm64_v8a.apk signed/split_config.ko.apk signed/split_config.xxhdpi.apk
-          echo SIGNED_SPLIT_INSTALL_PASS
           adb logcat -c
           adb shell am start -W -n kr.epopsoft.word/org.cocos2dx.javascript.AppActivity || true
           sleep 15
