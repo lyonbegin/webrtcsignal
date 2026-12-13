@@ -1,0 +1,121 @@
+name: Epop 443 replacement split installation check
+on:
+  push:
+    branches:
+      - test/testpanda-api29-arm64-kvm-20261212
+    paths:
+      - .github/workflows/epop-replacement-input-check.yml
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  replacement:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Fetch exact user-supplied input
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -eu
+          mkdir -p input signed aligned
+          gh release download epop-443-replacement-20261213 --repo "$GITHUB_REPOSITORY" --pattern Epop_443_new_input_20261213.zip
+          echo 'eabe8f4301334793f4e260c3ef36d988f25fc80abfbe8371a2e1aa0b1d6de6a4  Epop_443_new_input_20261213.zip' | sha256sum -c -
+          unzip -q Epop_443_new_input_20261213.zip -d input
+          ls -lh input
+      - name: Prepare ordinary test signing without modifying app code
+        run: |
+          set -eu
+          sdkmanager 'build-tools;35.0.0'
+          BT="$ANDROID_HOME/build-tools/35.0.0"
+          if "$BT/apksigner" verify input/base.apk; then
+            echo BASE_SIGNATURE_PRESENT
+          else
+            echo BASE_SIGNATURE_ABSENT_OR_INVALID
+          fi
+          keytool -genkeypair -keystore "$RUNNER_TEMP/test.jks" -storepass android -keypass android -alias test -keyalg RSA -keysize 2048 -validity 5 -dname 'CN=Local compatibility test' -noprompt
+          for p in input/*.apk; do
+            n=$(basename "$p")
+            "$BT/zipalign" -P 16 -f 4 "$p" "aligned/$n"
+            "$BT/apksigner" sign --ks "$RUNNER_TEMP/test.jks" --ks-key-alias test --ks-pass pass:android --key-pass pass:android --out "signed/$n" "aligned/$n"
+            "$BT/apksigner" verify --verbose "signed/$n"
+          done
+          python3 - <<'PY'
+          import zipfile, pathlib, hashlib
+          for p in pathlib.Path('input').glob('*.apk'):
+              with zipfile.ZipFile(p) as a, zipfile.ZipFile(pathlib.Path('signed')/p.name) as b:
+                  for n in a.namelist():
+                      if n.startswith('META-INF/'): continue
+                      assert hashlib.sha256(a.read(n)).digest()==hashlib.sha256(b.read(n)).digest(), (p.name,n)
+          print('PAYLOAD_BYTES_UNCHANGED')
+          PY
+      - name: Enable KVM
+        run: sudo chmod a+rw /dev/kvm
+      - name: Resolve SDK path
+        id: sdk
+        run: echo "dir=$ANDROID_HOME" >> "$GITHUB_OUTPUT"
+      - name: Restore Android 11 system image
+        id: sdkcache
+        uses: actions/cache/restore@v4
+        with:
+          path: ${{ steps.sdk.outputs.dir }}/system-images/android-30/google_apis/x86_64
+          key: epop-api30-google-apis-x86_64-v1
+      - name: Restore previous Android 11 AVD
+        id: avd
+        uses: actions/cache/restore@v4
+        with:
+          path: |
+            ~/.android/avd/epop_api30.avd
+            ~/.android/avd/epop_api30.ini
+          key: epop-api30-avd-clean-v1
+      - name: Require exact cache hits and prepare runtime test
+        run: |
+          test "${{ steps.avd.outputs.cache-hit }}" = true
+          test "${{ steps.sdkcache.outputs.cache-hit }}" = true
+          cat > "$RUNNER_TEMP/epop-check.sh" <<'SH'
+          #!/bin/bash
+          set -eu
+          adb wait-for-device
+          adb shell getprop ro.product.cpu.abilist
+          adb emu avd snapshot list
+          adb shell pm list packages >/dev/null
+          adb uninstall kr.epopsoft.word || true
+          set +e
+          adb install-multiple input/base.apk input/split_config.arm64_v8a.apk input/split_config.ko.apk input/split_config.xxhdpi.apk
+          original_rc=$?
+          set -e
+          echo "AS_RECEIVED_INSTALL_RC=$original_rc"
+          adb uninstall kr.epopsoft.word || true
+          adb install-multiple signed/base.apk signed/split_config.arm64_v8a.apk signed/split_config.ko.apk signed/split_config.xxhdpi.apk
+          echo SIGNED_SPLIT_INSTALL_PASS
+          adb logcat -c
+          adb shell am start -W -n kr.epopsoft.word/org.cocos2dx.javascript.AppActivity || true
+          sleep 15
+          pid=$(adb shell pidof kr.epopsoft.word | tr -d '\r' || true)
+          echo "APP_PID=${pid:-absent}"
+          adb shell dumpsys activity activities | grep -E 'mResumedActivity|topResumedActivity' | head -3 || true
+          adb logcat -d -b crash | grep -E 'Fatal signal|FATAL EXCEPTION|Cmdline: kr.epopsoft.word' | head -15 || true
+          if [ -z "$pid" ]; then
+            echo STARTUP_FAILED_PROCESS_EXITED
+            exit 1
+          fi
+          echo STARTUP_PROCESS_ALIVE
+          SH
+      - name: Install and launch on saved Android 11 AVD
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 30
+          target: google_apis
+          arch: x86_64
+          profile: pixel_6
+          cores: 4
+          ram-size: 4096M
+          avd-name: epop_api30
+          force-avd-creation: false
+          disable-animations: true
+          emulator-options: -no-window -gpu swiftshader_indirect -snapshot epop_api30_clean -no-snapshot-save -noaudio -no-boot-anim
+          script: bash "$RUNNER_TEMP/epop-check.sh"
